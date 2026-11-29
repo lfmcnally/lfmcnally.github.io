@@ -630,6 +630,8 @@ def build_course(c):
         acts.append('<a class="btn line" href="%s?mode=donow">Today\'s Do Now</a>' % c['quiz'])
         acts.append('<a class="btn green" href="%s">Take the quiz &rarr;</a>' % c['quiz'])
     elif c.get('tester'):
+        if c.get('facts'):
+            acts.append('<a class="btn line" href="%s">Core Facts &rarr;</a>' % c['facts'])
         acts.append('<a class="btn green" href="%s">Topic Tester &rarr;</a>' % c['tester'])
     first = next((r for (t, r) in flat_items(c) if r['written']), None)
     if first and not acts:
