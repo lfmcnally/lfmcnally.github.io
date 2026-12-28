@@ -29,7 +29,7 @@
     { label: 'Classical Civilisation', href: '/version2/subjects/classical-civilisation/' },
     { label: 'English', href: '/version2/subjects/english/' },
     { label: 'Tools', href: '/version2/tools/' },
-    { label: 'About', href: '/version2/about.html' },
+    { label: 'About', href: '/version2/work-with-me.html' },
     { label: 'Contact', href: 'mailto:lawrence@classicalia.co.uk' },
     { label: 'Support Classicalia', href: 'https://buymeacoffee.com/lfmcnally', cls: 'cx-support', ext: true }
   ];
