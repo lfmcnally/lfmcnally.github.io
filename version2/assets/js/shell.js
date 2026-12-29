@@ -14,6 +14,7 @@
   'use strict';
 
   var WORDMARK = '/version2/assets/images/classicalia-wordmark.png';
+  var OWL = '/version2/assets/images/owl-home.webp';
   var WORDMARK_NAVY = '/version2/assets/images/classicalia-wordmark-navy.png';
   var NAV = [
     { key: 'latin', label: 'Latin', href: '/version2/subjects/latin/' },
@@ -70,7 +71,7 @@
     var menuLinks = NAV.map(function (n) { return '<a href="' + n.href + '">' + n.label + '</a>'; }).join('');
     slot.innerHTML =
       '<div class="cx-top"><div class="cx-top-inner">' +
-        '<a class="cx-logo" href="' + URLS.home + '" aria-label="Classicalia home"><img src="' + WORDMARK + '" alt="Classicalia"></a>' +
+        '<a class="cx-logo" href="' + URLS.home + '" aria-label="Classicalia home"><img class="cx-owl" src="' + OWL + '" width="44" height="44" alt=""><img class="cx-word" src="' + WORDMARK + '" alt="Classicalia"></a>' +
         '<nav class="cx-nav" aria-label="Primary">' + links + '</nav>' +
         '<div class="cx-right" data-cx-right>' +
           '<a class="cx-signin" href="' + URLS.signin + '">Sign in</a>' +
