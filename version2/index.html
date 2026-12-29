@@ -106,8 +106,28 @@ a{color:inherit;text-decoration:none} a:hover{text-decoration:underline;text-und
 .tall #pause{right:4px;bottom:4px}
 #more{position:absolute;text-decoration:none;z-index:5;left:50%;bottom:20px;translate:-50%;font-size:15px;font-weight:500;color:#fff;transition:opacity .4s;text-align:center;text-shadow:0 0 12px #0b1a3d} #more::after{content:"";display:block;width:12px;height:12px;margin:2px auto 0;border:solid var(--lamp);border-width:0 2px 2px 0;rotate:45deg;animation:nudge 1.8s ease-in-out infinite} @keyframes nudge{50%{translate:0 6px}}
 .cx-foot{position:relative;background:var(--night);border:0;color:var(--pale);font-size:15px;padding:34px 0 40px} .cx-foot-inner{padding:0 max(20px,5vw)} .cx-foot-inner>a{display:none} .cx-foot nav{gap:4px 26px} .cx-foot a,.cx-foot .cx-support{color:var(--pale);padding:6px 0} .cx-foot a:hover{color:#fff}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important} .twinkle,.beam{display:none} #pause{display:none}}
+/* day: the same town in daylight, from its own set of paintings in images/town/day; the button in the header switches it */
+#daylight{display:flex;align-items:center;gap:8px;margin-left:auto;min-height:40px;padding:0 15px 0 12px;border:1px solid rgb(207 224 255/.45);border-radius:20px;background:rgb(11 26 61/.35);color:#fff;font:500 15px/1 'DM Sans',sans-serif;white-space:nowrap;cursor:pointer;pointer-events:auto} #daylight:hover{background:rgb(11 26 61/.7)}
+#daylight svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round} #daylight .moon,.day #daylight .sun{display:none} .day #daylight .moon{display:block} [data-shell=header] #daylight+.cx-right{margin-left:10px}
+.day{color-scheme:light;--night:#f6ebd4;--lamp:#12265a;--pale:#12265a;--ink:#0e1e3f;--top:#6fb4e2;--foot:#f6ebd4} .day body{color:var(--ink)}
+.day #students{--top:#f0dcb6;--foot:#e2c596} .day #teachers{--top:#82bfe7;--foot:#debe8e} .day #makes{--top:#8dc5e9;--foot:#b2e0e2}
+.day .scene{background:linear-gradient(var(--top) 50%,var(--foot) 50%)} .day #town{background:linear-gradient(var(--top),var(--top) 400px,var(--foot) 60%)}
+.day .pic::after,.day .inside .pic::after{background:linear-gradient(var(--top),transparent 7%,transparent 93%,var(--foot))}
+.day .pic img:not([data-day]),.day .pane img:not([data-day]),.day :is(.star,.glow,.beam){visibility:hidden!important} .day .glint{background:#fff}
+.day .lid{background:#2c4a9b!important} .day .dim{opacity:.6} .day .inside{box-shadow:0 -1px 0 rgb(255 255 255/.7),0 -18px 50px rgb(60 50 30/.3)}
+.day .btn{background:#12265a;color:#fff} .day .btn:hover{background:#1d3a86} .day .btn.o{background:rgb(255 255 255/.6);color:var(--ink)} .day .btn.o:hover{background:#fff}
+.day .hand{fill:var(--ink);stroke:var(--ink)} .day .logo [stroke="#fff"]{stroke:var(--ink)} .day .logo [fill="#fff"]{fill:var(--ink)}
+.day :is(.words,.words .mail,.sub p,.shop p,#pause,#more){color:var(--ink)} .day #more{text-shadow:0 0 10px #fff,0 0 4px #fff} .day #pause{opacity:.9}
+.day.tall .inside{background:linear-gradient(var(--top) 82%,var(--foot) 82%)} .day [data-shell=header] .cx-burger{color:var(--ink);border-color:rgb(18 38 90/.45);background:rgb(255 255 255/.4)} .day #more{padding:5px 14px 9px;border-radius:18px;background:rgb(255 255 255/.55)}
+.day.tall .inside::after{background:linear-gradient(var(--top) 45%,transparent)} .day.phone .view::after{background:linear-gradient(transparent,var(--foot))}
+.day [data-shell=header] :is(.cx-nav a,.cx-signin,.cx-acct){color:var(--ink)} .day [data-shell=header] .cx-nav a:hover{background:rgb(255 255 255/.45)} .day #daylight{background:rgb(255 255 255/.5);border-color:rgb(18 38 90/.4);color:var(--ink)} .day #daylight:hover{background:#fff}
+.day .cx-foot :is(a,p,span){color:var(--ink)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.9s}
+@media (max-width:1080px){#daylight{min-height:36px;font-size:14px}} @media (max-width:360px){#daylight span{display:none} #daylight{padding:0 9px}}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
+*,*::before,*::after{animation:none!important;transition:none!important} .twinkle,.beam{display:none} #pause{display:none}}
 </style>
+<script>try{if(localStorage.getItem('classicalia-day')==='1')document.documentElement.classList.add('day')}catch(e){}</script>
 <script src="/shared/site-pulse.js" defer></script>
 </head>
 <body>
@@ -233,6 +253,26 @@ addEventListener('classicalia:shell-user', (e) => {
   all('[data-join]').forEach((b) => { b.hidden = true; });
   if (teacher) { $('#teachCta').href = home; $('#teachCta').textContent = 'Go to my classes'; }
 });
+// day and night: every picture has a twin in images/town/day, fetched only once somebody asks for it
+const paintings = all('#theatre img[src*="/images/town/"]').map((im) => ({ im, night: im.getAttribute('src'), day: im.getAttribute('src').replace('/town/', '/town/day/'), alt: im.alt }));
+const dayAlt = (t) => t.replace('A town at night', 'A town by day').replace(' by lamplight', ' in the morning');
+const sun = document.createElement('button'); sun.id = 'daylight'; sun.type = 'button';
+sun.innerHTML = '<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.3 8.3 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2z"/></svg><span></span>';
+const paint = (day) => {
+  root.classList.toggle('day', day); $('span', sun).textContent = day ? 'Night' : 'Day'; sun.setAttribute('aria-label', day ? 'Switch to night' : 'Switch to day');
+  paintings.forEach((p) => { p.im.src = day ? p.day : p.night; p.im.alt = day ? dayAlt(p.alt) : p.alt; p.im.toggleAttribute('data-day', day); });
+};
+let fetched; const fetchDay = () => fetched = fetched || Promise.all([...new Set(paintings.map((p) => p.day))].map((src) => { const im = new Image(); im.src = src; return im.decode().catch(() => {}); }));
+paint(root.classList.contains('day'));
+['pointerenter', 'focus'].forEach((e) => sun.addEventListener(e, fetchDay));
+sun.addEventListener('click', async () => {
+  const day = !root.classList.contains('day'); if (day) { sun.disabled = true; await Promise.race([fetchDay(), new Promise((ok) => setTimeout(ok, 4000))]); sun.disabled = false; }
+  try { localStorage.setItem('classicalia-day', day ? '1' : '0'); } catch (e) { /* private window: the choice just isn't kept */ }
+  if (document.startViewTransition) document.startViewTransition(() => paint(day)); else paint(day);
+});
+// the header is drawn by the shared shell, so the button steps in once it is there
+const seat = () => { const right = $('[data-shell=header] .cx-right'); if (right) right.before(sun); return right; };
+if (!seat()) { const wait = new MutationObserver(() => { if (seat()) wait.disconnect(); }); wait.observe($('[data-shell=header]'), { childList: true, subtree: true }); }
 let tick = 0; addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(() => { tick = 0; move(); }); }, { passive: true });
 const size = new ResizeObserver(layout); size.observe(scenes[1]); size.observe(town); layout(); byHash();
 // unpack the pictures ahead of time, so nothing hitches when a house or a scene first appears
