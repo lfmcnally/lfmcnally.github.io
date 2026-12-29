@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  var WORDMARK = '/version2/assets/images/classicalia-wordmark.png';
+  var WORDMARK = '/version2/assets/images/classicalia-wordmark.svg';
   var OWL = '/version2/assets/images/owl-home.webp';
   var WORDMARK_NAVY = '/version2/assets/images/classicalia-wordmark-navy.png';
   var NAV = [
