@@ -29,7 +29,6 @@
 <style>
 @font-face{font-family:'DM Sans';src:url('/version2/assets/fonts/dm-sans.woff2') format('woff2');font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--night:#0b1a3d;--lamp:#f3d3a0;--pale:#cfe0ff}
-@property --a{syntax:'<length>';inherits:true;initial-value:0px}
 *{box-sizing:border-box;margin:0;min-width:0}
 html{background:var(--night)}
 body{background:var(--night);color:#fff;font:400 19px/1.6 'DM Sans',system-ui,sans-serif;overflow-x:clip}
@@ -53,22 +52,22 @@ a{color:inherit;text-decoration:none} a:hover{text-decoration:underline;text-und
 .shade{position:absolute;inset:0;z-index:4;background:#050c20;opacity:0;pointer-events:none}
 .art{position:absolute;left:0;top:0;width:1440px;transform-origin:0 0;transform:translate(var(--x,0px),var(--y,0px)) scale(var(--s,1))}
 .pic{position:relative;width:1440px} .pic>img{position:absolute;display:block} .dim,.lit{inset:0;width:1440px;height:100%}
-.dim{opacity:.5} #town .pic{-webkit-mask-image:linear-gradient(transparent,#000 5%,#000 95%,transparent);mask-image:linear-gradient(transparent,#000 5%,#000 95%,transparent)}
-.inside .pic{-webkit-mask-image:linear-gradient(transparent,#000 13%,#000 84%,transparent);mask-image:linear-gradient(transparent,#000 13%,#000 84%,transparent)}
+.dim{opacity:.5}
+/* the picture's edges melt into the night under a painted gradient; a mask here would redraw the whole picture for every twinkle */
+.pic::after{content:"";position:absolute;inset:0 -1px;pointer-events:none;background:linear-gradient(var(--night),rgb(11 26 61/0) 5%,rgb(11 26 61/0) 95%,var(--night))}
+.inside .pic::after{background:linear-gradient(var(--night),rgb(11 26 61/0) 13%,rgb(11 26 61/0) 84%,var(--night))}
 
 /* lamps come on: the lit picture spreads out from each lamp */
-.lit{-webkit-mask-image:radial-gradient(circle at var(--lx) var(--ly),#000 calc(var(--a)*.45),transparent var(--a));mask-image:radial-gradient(circle at var(--lx) var(--ly),#000 calc(var(--a)*.45),transparent var(--a))}
-.inside .pic{--a:0px;transition:--a .25s ease-in} .inside.awake .pic{--a:3000px;transition:--a .9s cubic-bezier(.3,.05,.5,1)}
+.lit{opacity:0;transition:opacity .6s ease-out} .awake .lit{opacity:1}
 /* the houses: a lit painting of each one lies over its dark self, and catches like a lamp being lit */
 .base{inset:0;width:1440px;height:100%} .house{opacity:0}
 .la .h1,.lb .h2,.lc .h3,.shop.awake .house{opacity:1;animation:catch .55s linear} @keyframes catch{0%{opacity:0}18%{opacity:.55}30%{opacity:.25}52%{opacity:.85}66%{opacity:.65}100%{opacity:1}}
-.glow{position:absolute;border-radius:50%;pointer-events:none;mix-blend-mode:screen;background:radial-gradient(closest-side,rgb(255 203 134/.8),rgb(217 143 78/.3) 38%,rgb(168 98 47/0));opacity:0;transition:opacity .4s}
+.glow{position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,rgb(255 203 134/.62),rgb(232 160 96/.22) 38%,rgb(168 98 47/0));opacity:0;transition:opacity .4s}
 .inside.awake .glow,#town .far,#town.la .ga,#town.lb .gb,#town.lc .gc{opacity:var(--o);animation:flick 3.7s var(--d) ease-in-out infinite}
 @keyframes flick{0%,100%{transform:scale(1)}18%{transform:scale(1.07)}31%{transform:scale(.96)}52%{transform:scale(1.05)}70%{transform:scale(.98)}84%{transform:scale(1.09)}}
-.star{position:absolute;width:var(--w);height:var(--w);border-radius:50%;background:#fff;animation:twinkle var(--t) var(--d) ease-in-out infinite}
-@keyframes twinkle{0%,100%{opacity:.05;transform:scale(.6)}50%{opacity:1;transform:scale(1.15)}}
-.glint{position:absolute;height:1.6px;border-radius:2px;background:var(--k,#eef4ff);animation:glint var(--t) var(--d) ease-in-out infinite}
-@keyframes glint{0%,100%{opacity:0;transform:scaleX(.3)}50%{opacity:.85;transform:scaleX(1)}}
+.star{position:absolute;width:var(--w);height:var(--w);border-radius:50%;background:#fff} .twinkle{position:absolute;inset:0;will-change:opacity;animation:twinkle var(--t) var(--d) ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:.08}50%{opacity:1}}
+.glint{position:absolute;height:1.6px;border-radius:2px;background:var(--k,#eef4ff)}
 .lid{position:absolute;border-radius:50%;opacity:0;animation:blink 6.5s infinite} @keyframes blink{0%,93.9%,97.1%,100%{opacity:0}94%,97%{opacity:1}}
 .boat{animation:drift 60s ease-in-out infinite alternate} @keyframes drift{from{transform:translateX(-60px)}to{transform:translateX(150px)}}
 .cat{transform-origin:50% 88%;animation:breathe 4.4s ease-in-out infinite} @keyframes breathe{50%{transform:scale(1.012,1.05)}}
@@ -76,8 +75,9 @@ a{color:inherit;text-decoration:none} a:hover{text-decoration:underline;text-und
 .lantern{transform-origin:50% 0;animation:sway 5.2s ease-in-out infinite} @keyframes sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
 .voyage{position:absolute;left:850px;top:120px;width:540px;height:470px;transform:translateX(-300px);opacity:0;transition:transform 0s .4s,opacity 0s .4s} .awake .voyage{transform:none;opacity:1;transition:transform 2.6s cubic-bezier(.15,.6,.25,1),opacity .4s}
 .voyage .bob{position:absolute;inset:0;transform-origin:50% 60%;animation:bob 6s ease-in-out infinite} .voyage .spr{position:absolute} @keyframes bob{0%,100%{transform:translateY(-3px) rotate(-.7deg)}50%{transform:translateY(4px) rotate(.8deg)}}
-.beam{position:absolute;left:742px;top:92px;width:760px;height:120px;margin-top:-60px;transform-origin:0 50%;clip-path:polygon(0 48%,100% 0,100% 100%,0 52%);background:linear-gradient(90deg,rgb(255 226 170/.5),rgb(255 226 170/0));mix-blend-mode:screen;opacity:0;animation:beam 11s linear infinite}
+.beam{position:absolute;left:742px;top:92px;width:760px;height:120px;margin-top:-60px;transform-origin:0 50%;clip-path:polygon(0 48%,100% 0,100% 100%,0 52%);background:linear-gradient(90deg,rgb(255 226 170/.5),rgb(255 226 170/0));opacity:0;animation:beam 11s linear infinite}
 @keyframes beam{0%{transform:scaleX(1);opacity:.75}25%{transform:scaleX(.02);opacity:1}50%{transform:scaleX(-1);opacity:.75}75%{transform:scaleX(-.02);opacity:0}76%{transform:scaleX(.02);opacity:0}100%{transform:scaleX(1);opacity:.75}}
+.scene:not(.on) .pic>:not(.base,.dim){visibility:hidden}
 .scene:not(.on) *,.still .scene *{animation-play-state:paused!important}
 
 /* words */
@@ -94,7 +94,7 @@ a{color:inherit;text-decoration:none} a:hover{text-decoration:underline;text-und
 .tall #intro,.tall .words{left:22px;right:22px;max-width:560px;font-size:17px;line-height:1.5;z-index:2} .tall #intro{top:72px} .tall .logo{width:min(100%,520px)} .tall #intro p{font-size:17px;line-height:1.5;margin-top:16px} .tall .row{margin-top:18px} .tall .btn{font-size:16px;padding:11px 18px}
 .tall .words{top:68px} .tall .words h2{font-size:32px;margin-bottom:10px} .tall .words p+p{margin-top:10px} .tall .words .mail{margin-top:14px}
 .tall .inside::after{content:"";position:absolute;inset:0 0 auto;height:62%;background:linear-gradient(var(--night) 45%,rgb(11 26 61/0));pointer-events:none}
-.phone .view{-webkit-mask-image:linear-gradient(#000 94%,transparent);mask-image:linear-gradient(#000 94%,transparent)}
+.phone .view::after{content:"";position:absolute;inset:auto 0 0;height:7%;background:linear-gradient(rgb(11 26 61/0),var(--night));pointer-events:none}
 .shops{display:none} .phone .sub,.phone .zone{display:none} .view{height:100%}
 .tall #town{height:auto} .tall .view{position:relative;overflow:hidden} #more[hidden]{display:none}
 .phone .shops{display:grid;gap:44px;padding:0 0 56px} .shop{text-align:center} .shop h2{font-size:34px;line-height:1.15;font-weight:600} .shop p{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;margin-top:6px;font-size:17px;font-weight:500;color:#dfe9ff} .shop p a{padding:9px 10px}
@@ -106,7 +106,7 @@ a{color:inherit;text-decoration:none} a:hover{text-decoration:underline;text-und
 .tall #pause{right:4px;bottom:4px}
 #more{position:absolute;text-decoration:none;z-index:5;left:50%;bottom:20px;translate:-50%;font-size:15px;font-weight:500;color:#fff;transition:opacity .4s;text-align:center;text-shadow:0 0 12px #0b1a3d} #more::after{content:"";display:block;width:12px;height:12px;margin:2px auto 0;border:solid var(--lamp);border-width:0 2px 2px 0;rotate:45deg;animation:nudge 1.8s ease-in-out infinite} @keyframes nudge{50%{translate:0 6px}}
 .cx-foot{position:relative;background:var(--night);border:0;color:var(--pale);font-size:15px;padding:34px 0 40px} .cx-foot-inner{padding:0 max(20px,5vw)} .cx-foot-inner>a{display:none} .cx-foot nav{gap:4px 26px} .cx-foot a,.cx-foot .cx-support{color:var(--pale);padding:6px 0} .cx-foot a:hover{color:#fff}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important} .star,.glint,.beam{display:none} #pause{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important} .twinkle,.beam{display:none} #pause{display:none}}
 </style>
 <script src="/shared/site-pulse.js" defer></script>
 </head>
@@ -153,8 +153,9 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 // small lights scattered over the skies and the water
 const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
-const sky = (el, n, x0, x1, y0, y1) => { for (let i = 0; i < n; i++) { const e = document.createElement('i'); e.className = 'star'; e.style.cssText = `left:${x0 + rnd() * (x1 - x0)}px;top:${y0 + rnd() * (y1 - y0)}px;--w:${1.6 + rnd() * 2.4}px;--t:${2.5 + rnd() * 4}s;--d:${-rnd() * 6}s`; el.append(e); } };
-const sea = (el, n, x0, x1, y0, y1, k) => { for (let i = 0; i < n; i++) { const e = document.createElement('i'); e.className = 'glint'; e.style.cssText = `left:${x0 + rnd() * (x1 - x0)}px;top:${y0 + rnd() * (y1 - y0)}px;width:${14 + rnd() * 40}px;--t:${2.5 + rnd() * 3}s;--d:${-rnd() * 6}s` + (k ? ';--k:' + k : ''); el.append(e); } };
+const groups = (el, k) => Array.from({ length: k }, (_, i) => { const g = document.createElement('div'); g.className = 'twinkle'; g.style.cssText = `--t:${3 + i * .9}s;--d:${-i * 1.7}s`; el.append(g); return g; });
+const sky = (el, n, x0, x1, y0, y1) => { const g = groups(el, 4); for (let i = 0; i < n; i++) { const e = document.createElement('i'); e.className = 'star'; e.style.cssText = `left:${x0 + rnd() * (x1 - x0)}px;top:${y0 + rnd() * (y1 - y0)}px;--w:${1.6 + rnd() * 2.4}px`; g[i % 4].append(e); } };
+const sea = (el, n, x0, x1, y0, y1, k) => { const g = groups(el, 4); for (let i = 0; i < n; i++) { const e = document.createElement('i'); e.className = 'glint'; e.style.cssText = `left:${x0 + rnd() * (x1 - x0)}px;top:${y0 + rnd() * (y1 - y0)}px;width:${14 + rnd() * 40}px` + (k ? ';--k:' + k : ''); g[i % 4].append(e); } };
 const [s1, s3, s4] = all('.sky');
 sky(s1, 34, 640, 1430, 60, 380); sky(s1, 14, 60, 900, 20, 110); sea(s1, 24, 560, 880, 610, 644);
 sky(s3, 34, 20, 840, 70, 290); sea(s3, 10, 300, 480, 445, 495); sea(s3, 20, 880, 1400, 444, 482);
@@ -196,7 +197,7 @@ function move() {
     const next = i < 3 ? startOf(i + 1) : Infinity;
     s.classList.toggle('on', p > startOf(i) - V && p < next);
     if (i && p > startOf(i) - V * .72) s.classList.add('awake');
-    shades[i].style.opacity = clamp((p - next + V) / V, 0, 1) * .6;
+    const o = Math.round(clamp((p - next + V) / V, 0, 1) * 60) / 100; if (shades[i].o !== o) shades[i].style.opacity = shades[i].o = o;
   });
   if (!phone && !hover.matches && p + V > top0 + 1250 * S) [1, 2, 3].forEach((k) => setTimeout(wake, k * 450, k)); // no mouse, so the street wakes as you reach it
   $('#more').style.opacity = 1 - clamp(p / (V * .2), 0, 1); $('#more').style.visibility = p > V * .2 ? 'hidden' : '';
@@ -229,6 +230,8 @@ addEventListener('classicalia:shell-user', (e) => {
 });
 let tick = 0; addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(() => { tick = 0; move(); }); }, { passive: true });
 const size = new ResizeObserver(layout); size.observe(scenes[1]); size.observe(town); layout(); byHash();
+// unpack the pictures ahead of time, so nothing hitches when a house or a scene first appears
+addEventListener('load', () => all('.pic img').forEach((im) => im.decode && im.decode().catch(() => {})));
 }</script>
 </body>
 </html>
