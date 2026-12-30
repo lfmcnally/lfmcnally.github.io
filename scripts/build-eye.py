@@ -183,7 +183,7 @@ def write_page(tid, href, p):
 </main>''' % dict(href=href, title=t['title'], crumbs=bc.crumbs([(sub['label'], sub['href']), ('A-level Latin', sub['href'] + bc.LEVEL_ANCHOR['A-level']), (t['title'], t['href'])]))
     html_ = bc.page('Examiner’s eye: the 15-mark question — %s — Classicalia' % t['title'],
                     'Practice answers to OCR’s A Level Latin 15-mark question on %s at every level, with marks and comments: marking practice, an X-ray of what earns the marks, the commonest weaknesses and how to fix them.' % t['title'],
-                    url, sub['active'], body, '<link rel="stylesheet" href="/version2/assets/css/examiners-eye.css">\n',
+                    url, sub['active'], body, '<link rel="stylesheet" href="/version2/assets/css/examiners-eye.css">\n' + bc.NIGHT_SETTEXT,
                     '<script src="/version2/assets/js/examiners-eye.js" defer></script>\n')
     bc.write(href + 'examiners-eye.html', html_)
 
