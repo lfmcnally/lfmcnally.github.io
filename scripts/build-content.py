@@ -312,7 +312,9 @@ def clean_scripts(scripts):
 # The night-time look (version2/assets/night/): lesson pages that carry it, and
 # the drawn Olympians that stand beside their entries on The Gods.
 NIGHT_DIR = 'version2/subjects/classical-civilisation/myth-and-religion/'
-NIGHT_PAGES = {NIGHT_DIR + t + '/revision.html' for t in ('the-gods', 'heracles')}
+NIGHT_PAGES = {NIGHT_DIR + t + '/revision.html' for t in (
+    'the-gods', 'heracles', 'temples', 'foundation-stories', 'festivals',
+    'myth-and-symbols-of-power', 'death-and-burial', 'journeying-to-the-underworld')}
 NIGHT_GODS = ['Zeus', 'Hera', 'Poseidon', 'Demeter', 'Athena', 'Apollo', 'Artemis',
               'Aphrodite', 'Ares', 'Hephaistos', 'Hermes', 'Dionysus']
 
