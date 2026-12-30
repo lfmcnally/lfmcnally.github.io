@@ -309,6 +309,27 @@ def clean_scripts(scripts):
             out.append(s)
     return out
 
+# The night-time look (version2/assets/night/): lesson pages that carry it, and
+# the drawn Olympians that stand beside their entries on The Gods.
+NIGHT_DIR = 'version2/subjects/classical-civilisation/myth-and-religion/'
+NIGHT_PAGES = {NIGHT_DIR + t + '/revision.html' for t in ('the-gods', 'heracles')}
+NIGHT_GODS = ['Zeus', 'Hera', 'Poseidon', 'Demeter', 'Athena', 'Apollo', 'Artemis',
+              'Aphrodite', 'Ares', 'Hephaistos', 'Hermes', 'Dionysus']
+
+def night_look(rel, out):
+    if rel not in NIGHT_PAGES: return out
+    ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
+    out = out.replace(ui, ui + '<link rel="stylesheet" href="/version2/assets/night/night.css">\n', 1)
+    if '/the-gods/' not in rel: return out
+    start = out.index('<section id="gr-gods">')
+    end = out.index('</section>', start)
+    sec = out[start:end]
+    for god in NIGHT_GODS:
+        img = '<img class="arch" src="/version2/assets/night/gods/%s.webp" alt="" width="300" height="506" loading="lazy">' % god.lower().replace('hephaistos', 'hephaestus')
+        sec = re.sub(r'<div class="entry">(\s*)(<div class="entry-head"><span class="term">%s</span>)' % god,
+                     lambda m: '<div class="entry pic">' + m[1] + img + m[1] + m[2], sec, count=1)
+    return out[:start] + sec + out[end:]
+
 def build_lesson(course, topic, row):
     rel = row['href'].lstrip('/')
     src = read_src(rel)
@@ -466,7 +487,7 @@ def build_lesson(course, topic, row):
     scripts += '\n' + '\n'.join('<script src="%s"%s></script>' % (s, ' defer' if 'page-editor' in s or 'lesson-page' in s else '') for s in ext) + '\n'
     desc = d['desc'] or plain(d['deck']) or plain(row.get('desc', ''))
     title = '%s — %s — Classicalia' % (plain(d['title']), plain(course['title']))
-    return page(title, plain(desc), row['href'], sub['active'], body, head_extra, scripts, ' data-course="%s"' % course['href'])
+    return night_look(rel, page(title, plain(desc), row['href'], sub['active'], body, head_extra, scripts, ' data-course="%s"' % course['href']))
 
 def build_lessons():
     n = 0
