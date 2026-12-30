@@ -125,7 +125,7 @@ def build_section(t, d, s, prev, nxt):
     </div>
     <aside class="st-side" hidden><div class="st-sidein"><div class="st-sideh"><span data-side-title>Word</span><button class="btn" data-unpin hidden>Unpin</button></div><div class="st-sidebody" data-side-body></div></div></aside>
   </div>
-</div>''' % (d['mode'], lang, default_en, esc(t['title'] + ' · ' + d['title']), ' '.join(c for c, ok in (('vocab', has_vocab), ('style', bool(style_notes))) if ok), ''.join(bar), keys, gkeys, lang, units)
+</div>''' % (d['mode'], lang, default_en, esc(html.unescape(t['title'] + ' · ' + d['title'])), ' '.join(c for c, ok in (('vocab', has_vocab), ('style', bool(style_notes))) if ok), ''.join(bar), keys, gkeys, lang, units)
 
     # notes below the text, in the order they appear
     order = {}
