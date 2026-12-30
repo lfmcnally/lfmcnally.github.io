@@ -683,7 +683,10 @@ def build_course(c):
   </div>
 </main>''' % (crumbs(course_crumbs(c)), c['title'], c['deck'], ''.join(acts), '\n'.join(left), '\n'.join(rail))
     scripts = '<script src="/version2/assets/js/lesson-page.js" defer></script>\n'
-    return page('%s — %s %s — Classicalia' % (plain(c['title']), lvl_label(c['level']), plain(sub['label'])), plain(c['deck']), c['href'], sub['active'], body, '', scripts, ' data-course="%s"' % c['href'])
+    out = page('%s — %s %s — Classicalia' % (plain(c['title']), lvl_label(c['level']), plain(sub['label'])), plain(c['deck']), c['href'], sub['active'], body, '', scripts, ' data-course="%s"' % c['href'])
+    # the night-time look goes straight after ui.css
+    ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
+    return out.replace(ui, ui + '<link rel="stylesheet" href="/version2/assets/night/course.css">\n', 1)
 
 def build_courses():
     for c in DATA['courses']:
