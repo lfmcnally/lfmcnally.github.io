@@ -315,6 +315,11 @@ NIGHT_DIR = 'version2/subjects/classical-civilisation/myth-and-religion/'
 NIGHT_PAGES = {NIGHT_DIR + t + '/revision.html' for t in (
     'the-gods', 'heracles', 'temples', 'foundation-stories', 'festivals',
     'myth-and-symbols-of-power', 'death-and-burial', 'journeying-to-the-underworld')}
+HOMERIC_DIR = 'version2/subjects/classical-civilisation/the-homeric-world/'
+HOMERIC_PAGES = {HOMERIC_DIR + t + '/revision.html' for t in (
+    '1-0-overview', '1-1-dating-mycenaean', '1-2-mycenae', '1-3-tiryns', '1-4-troy-and-homer',
+    '2-0-overview', '2-1-palace-megaron', '2-2-hunting-elite', '2-3-armour-weapons-warfare',
+    '2-4-chariots-clothing-trade', '2-5-linear-b')}
 NIGHT_GODS = ['Zeus', 'Hera', 'Poseidon', 'Demeter', 'Athena', 'Apollo', 'Artemis',
               'Aphrodite', 'Ares', 'Hephaistos', 'Hermes', 'Dionysus']
 
@@ -322,9 +327,11 @@ NIGHT_GODS = ['Zeus', 'Hera', 'Poseidon', 'Demeter', 'Athena', 'Apollo', 'Artemi
 NIGHT_SETTEXT = '<link rel="stylesheet" href="/version2/assets/night/settext.css">\n'
 
 def night_look(rel, out):
-    if rel not in NIGHT_PAGES: return out
+    if rel not in NIGHT_PAGES | HOMERIC_PAGES: return out
     ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
-    out = out.replace(ui, ui + '<link rel="stylesheet" href="/version2/assets/night/night.css">\n', 1)
+    css = '<link rel="stylesheet" href="/version2/assets/night/%s.css">\n'
+    out = out.replace(ui, ui + css % 'night' + (css % 'homeric-world' if rel in HOMERIC_PAGES else ''), 1)
+    if '/1-2-mycenae/' in rel: out = re.sub(r'[ \t]*<li><br></li>\n', '', out)   # an empty bullet in the source
     if '/the-gods/' not in rel: return out
     start = out.index('<section id="gr-gods">')
     end = out.index('</section>', start)
