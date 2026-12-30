@@ -318,6 +318,9 @@ NIGHT_PAGES = {NIGHT_DIR + t + '/revision.html' for t in (
 NIGHT_GODS = ['Zeus', 'Hera', 'Poseidon', 'Demeter', 'Athena', 'Apollo', 'Artemis',
               'Aphrodite', 'Ares', 'Hephaistos', 'Hermes', 'Dionysus']
 
+# Set-text contents, reading and exam pages: goes after every other stylesheet.
+NIGHT_SETTEXT = '<link rel="stylesheet" href="/version2/assets/night/settext.css">\n'
+
 def night_look(rel, out):
     if rel not in NIGHT_PAGES: return out
     ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
@@ -917,6 +920,7 @@ def build_settext(t):
     head = '<link rel="stylesheet" href="/version2/assets/css/settext-reader.css">\n' if t.get('intro') else ''
     if lang == 'Greek':
         head = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,600;1,400&subset=greek-ext&display=swap">\n' + head
+    head += NIGHT_SETTEXT
     return page('%s — %s %s — Classicalia' % (plain(t['title']), lvl_label(t['level']), lang), plain(t['deck']), t['href'], sub['active'], body, head, '', ' class="grc"' if lang == 'Greek' else '')
 
 def retouch_reader(rel):

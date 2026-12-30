@@ -191,7 +191,7 @@ def build_section(t, d, s, prev, nxt):
     scripts = '<script type="application/json" id="st-data">%s</script>\n<script src="/version2/assets/js/settext-reader.js" defer></script>\n<script src="/version2/assets/js/lesson-page.js" defer></script>\n' % data_json
     title = '%s · %s — %s %s — Classicalia' % (plain(d['title']), plain(t['title']), lvl_label(t['level']), lang)
     desc = '%s. %s, %s %s set text, read line by line with the translation, vocabulary and style notes.' % (plain(d.get('subtitle') or d['title']), plain(t['title']), lvl_label(t['level']), lang)
-    head = (GREEK_FONT if lang == 'Greek' else '') + '<link rel="stylesheet" href="/version2/assets/css/settext-reader.css">\n'
+    head = (GREEK_FONT if lang == 'Greek' else '') + '<link rel="stylesheet" href="/version2/assets/css/settext-reader.css">\n' + bc.NIGHT_SETTEXT
     return page(title, desc, s['href'], sub['active'], main, head, scripts, ' data-course="%s"%s' % (t['href'], ' class="grc"' if lang == 'Greek' else ''))
 
 def main():

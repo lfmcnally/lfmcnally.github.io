@@ -275,7 +275,7 @@ def write_page(bank):
                     crumbs=bc.crumbs([(sub['label'], sub['href']), (bc.lvl_label(t['level']) + ' ' + lang, sub['href'] + bc.LEVEL_ANCHOR.get(t['level'], '')), (t['title'], t['href'])]))
     html_ = bc.page('Exam practice: %s — %s %s — Classicalia' % (bc.plain(t['title']), bc.lvl_label(t['level']), lang),
                     'Practice papers on %s, %s, in the layout of %s %s %s: short questions, a 5-mark translation and a 15-mark question, each with a mark scheme.' % (P['author'], bc.plain(P['title']), P['board'], P['code'], P['name']),
-                    path, sub['active'], body, '<link rel="stylesheet" href="/version2/assets/css/settext-exam.css">\n',
+                    path, sub['active'], body, '<link rel="stylesheet" href="/version2/assets/css/settext-exam.css">\n' + bc.NIGHT_SETTEXT,
                     '<script src="/version2/assets/js/settext-exam.js" defer></script>\n')
     bc.write(path.lstrip('/'), html_)
 
