@@ -335,16 +335,18 @@ def exam_questions(topic, out):
         start = out.index('<section id="%s">' % sid)
         end = out.index('</section>', start)
         sec = out[start:end]
-        s, inner, e = find_el(sec, r'<div class="explain-block">')
+        s, inner, e = find_el(sec, r'<div class="explain-block(?: xb)?">')
         out = out[:start] + sec[:s] + box.strip() + sec[e:] + out[end:]
     night = '<link rel="stylesheet" href="/version2/assets/night/night.css">\n'
-    return out.replace(night, night + night.replace('night.css', 'exam.css'), 1)
+    exam = night.replace('night.css', 'exam.css')
+    return out if exam in out else out.replace(night, night + exam, 1)
 
 def night_look(rel, out):
     if rel not in NIGHT_PAGES | HOMERIC_PAGES: return out
     ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
     css = '<link rel="stylesheet" href="/version2/assets/night/%s.css">\n'
     out = out.replace(ui, ui + css % 'night' + (css % 'homeric-world' if rel in HOMERIC_PAGES else ''), 1)
+    if '/myth-and-religion/temples/' in rel: out = out.replace("Augustus's election in 13 BC", "Augustus's election in 12 BC")   # date slip in the source
     if '/1-2-mycenae/' in rel: out = re.sub(r'[ \t]*<li><br></li>\n', '', out)   # an empty bullet in the source
     topic = rel.split('/')[-2]
     if rel in NIGHT_PAGES and os.path.exists(os.path.join(ROOT, 'scripts/exam-questions', topic + '.html')):
