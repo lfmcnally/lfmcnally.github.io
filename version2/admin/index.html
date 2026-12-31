@@ -191,36 +191,30 @@ body { background:var(--cream); }
 </style>
 <link rel="stylesheet" href="/version2/assets/css/shell.css">
 <link rel="stylesheet" href="/version2/assets/css/app.css">
+<link rel="stylesheet" href="/version2/assets/night/tracking.css">
+<link rel="stylesheet" href="/version2/assets/night/admin.css">
+<script src="/version2/assets/js/admin-hits.js"></script>
 <script src="/version2/assets/js/shell.js" defer></script>
 <script src="/shared/site-pulse.js" defer></script>
 </head>
-<body>
+<body class="adm adm-index">
 <div data-shell="header" data-active=""></div>
 
 <div class="dash-header">
-  <nav class="nav">
-    <div class="nav-inner">
-      <a href="/version2/" class="nav-logo"><img src="/version2/assets/images/classicalia-wordmark.png" alt="Classicalia"></a>
-      <div class="nav-links">
-        <a href="/version2/subjects/latin/" class="nav-link">Latin</a>
-        <a href="/version2/subjects/greek/" class="nav-link">Greek</a>
-        <a href="/version2/subjects/classical-civilisation/" class="nav-link">Class. Civ.</a>
-        <div class="nav-div"></div>
-        <a href="/version2/admin/pages.html" class="nav-link">Pages &amp; controls</a>
-        <a href="/version2/admin/bank.html" class="nav-link">Resource bank</a>
-        <a href="/version2/admin/plans.html" class="nav-link">Plans &amp; access</a>
-        <a href="/version2/admin/nuggets.html" class="nav-link">Grammar</a>
-        <a href="/version2/tracking/teacher.html" class="nav-link">Teacher</a>
-        <div data-account-menu></div>
-      </div>
-    </div>
-  </nav>
   <div class="dash-header-inner">
     <div class="dash-eyebrow">Admin</div>
-    <div class="dash-title">Site administration</div>
-    <div class="dash-subtitle">Accounts, schools and activity across Classicalia.</div>
+    <h1 class="dash-title">Site administration</h1>
+    <div class="dash-subtitle">Page hits, activity, accounts and schools across Classicalia.</div>
   </div>
 </div>
+
+<nav class="adm-tabs" aria-label="Admin pages">
+  <a href="/version2/admin/" class="active" aria-current="page">Overview</a>
+  <a href="/version2/admin/pages.html">Pages and hits</a>
+  <a href="/version2/admin/bank.html">Resource bank</a>
+  <a href="/version2/admin/plans.html">Plans and access</a>
+  <a href="/version2/admin/nuggets.html">Grammar</a>
+</nav>
 
 <!-- Loading / access gate -->
 <div id="gate" class="gate" style="display:none;">
@@ -234,7 +228,9 @@ body { background:var(--cream); }
 <!-- Main panel -->
 <div class="dash-body" id="panel" style="display:none;">
 
-  <div class="overview-band" id="overviewBand"></div>
+  <section class="hits" id="siteHits" aria-label="Page hits"></section>
+
+  <div class="overview-band" id="accountStats"></div>
 
   <!-- Activity -->
   <div class="dash-card" id="activityCard">
@@ -288,7 +284,7 @@ body { background:var(--cream); }
       <div style="overflow-x:auto;">
         <table class="mini-table">
           <thead><tr>
-            <th></th><th>User</th><th class="hide-sm">School</th>
+            <th></th><th>User</th>
             <th class="num">Visits</th><th class="num">Sign-ins</th><th class="num hide-sm">Days</th><th class="num hide-sm">Pages</th><th>Last seen</th>
           </tr></thead>
           <tbody id="topBody"></tbody>
@@ -338,7 +334,7 @@ body { background:var(--cream); }
       </table>
     </div>
     <div class="adm-empty" id="accountsEmpty" style="display:none;">No accounts match your filters.</div>
-    <div style="padding:10px 18px;border-top:1px solid var(--rule-faint);"><span class="result-count" id="resultCount"></span></div>
+    <div class="table-foot adm-foot"><span class="result-count" id="resultCount"></span><button class="btn-light" id="moreAccounts" type="button" hidden>Show 100 more</button></div>
   </div>
 
   <!-- Schools -->
@@ -467,6 +463,7 @@ function relTime(ts) {
   if (days < 365) return Math.floor(days/30) + 'mo ago';
   return Math.floor(days/365) + 'y ago';
 }
+const fmtN = v => typeof v === 'number' ? v.toLocaleString('en-GB') : v;
 function effectiveRole(u) { return u.is_admin ? 'admin' : (u.role || 'student'); }
 function lastSeen(u) { const t = u.last_seen_at || u.last_sign_in_at; return t ? new Date(t).getTime() : 0; }
 
@@ -475,6 +472,7 @@ let filtered = [];
 let roleFilter = 'all';
 let schoolFilter = '';
 let searchTerm = '';
+let shownRows = 50;          // accounts drawn at once; "Show 100 more" adds to it
 let sortKey = 'created_at';
 let sortDir = -1;           // -1 desc, 1 asc
 let editing = null;
@@ -507,6 +505,7 @@ async function init() {
 
   $('gate').style.display = 'none';
   $('panel').style.display = 'block';
+  AdminHits.show($('siteHits'), true);
   renderOverview(overview);
 
   wireActivityControls();
@@ -627,7 +626,7 @@ function renderActivity() {
   ];
   $('actStats').innerHTML = stats.map(c => `
     <div class="act-stat">
-      <div class="n">${c.n == null ? '—' : escapeHtml(c.n)}</div>
+      <div class="n">${c.n == null ? '—' : escapeHtml(fmtN(c.n))}</div>
       <div class="l">${escapeHtml(c.l)}</div>
       ${c.s ? `<div class="s">${escapeHtml(c.s)}</div>` : ''}
     </div>`).join('');
@@ -658,7 +657,7 @@ function renderDaily() {
   });
   // Weekends drawn lighter so the school-week rhythm is easy to see.
   const dim = daily.map(d => { const w = new Date(d.day + 'T12:00:00Z').getUTCDay(); return w === 0 || w === 6; });
-  barChart($('dailyChart'), { values, labels, ticks, dim, height:180, unit:METRIC_LABEL[metric] });
+  barChart($('dailyChart'), { values, labels, ticks, dim, height:210, unit:METRIC_LABEL[metric] });
 }
 
 function renderHourWeekday() {
@@ -668,13 +667,13 @@ function renderHourWeekday() {
     values: hours,
     labels: hours.map((_, h) => String(h).padStart(2,'0') + ':00 to ' + String((h + 1) % 24).padStart(2,'0') + ':00'),
     ticks: hours.map((_, h) => (h % 3 === 0) ? String(h).padStart(2,'0') : ''),
-    tickEvery: 1, height:130, unit:'visits'
+    tickEvery: 1, height:150, unit:'visits'
   });
   const wd = ACT.by_weekday || [];
   const names = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   barChart($('weekdayChart'), {
     values: wd, labels: names, ticks: names.map(n => n.slice(0,3)), tickEvery: 1,
-    dim: names.map((_, i) => i >= 5), height:130, unit:'visits'
+    dim: names.map((_, i) => i >= 5), height:150, unit:'visits'
   });
 }
 
@@ -684,7 +683,7 @@ function barChart(el, o) {
   const values = o.values || [];
   const W = Math.max(el.clientWidth || 300, 200);
   const H = o.height || 150;
-  const padL = 30, padR = 4, padT = 8, padB = 20;
+  const padL = 40, padR = 4, padT = 8, padB = 24;
   const iw = W - padL - padR, ih = H - padT - padB;
   const n = values.length || 1;
   const max = Math.max(1, ...values);
@@ -699,10 +698,10 @@ function barChart(el, o) {
   for (let v = 0; v <= top; v += step) {
     const yy = Math.round(y(v)) + 0.5;
     svg += `<line class="${v === 0 ? 'base' : 'grid'}" x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}"/>`;
-    svg += `<text x="${padL - 6}" y="${yy + 3}" text-anchor="end">${v}</text>`;
+    svg += `<text x="${padL - 6}" y="${yy + 4}" text-anchor="end">${fmtN(v)}</text>`;
   }
   // x ticks: every Nth label so they never collide
-  const every = o.tickEvery || Math.max(1, Math.ceil(n / Math.floor(iw / 52)));
+  const every = o.tickEvery || Math.max(1, Math.ceil(n / Math.floor(iw / 64)));
   values.forEach((v, i) => {
     const x = padL + i * slot + gap / 2;
     const h = (v / top) * ih;
@@ -724,7 +723,7 @@ function barChart(el, o) {
   el.querySelectorAll('.hit').forEach(r => {
     r.addEventListener('mousemove', e => {
       const i = +r.dataset.i;
-      tip.innerHTML = `${escapeHtml(o.labels ? o.labels[i] : '')}<br><b>${values[i]}</b> ${escapeHtml(o.unit || '')}`;
+      tip.innerHTML = `${escapeHtml(o.labels ? o.labels[i] : '')}<br><b>${fmtN(values[i])}</b> ${escapeHtml(o.unit || '')}`;
       tip.style.display = 'block';
       const tw = tip.offsetWidth;
       tip.style.left = Math.min(window.innerWidth - tw - 8, e.clientX + 12) + 'px';
@@ -757,10 +756,9 @@ function renderTopUsers() {
       <td>
         <div class="cell-name">${avatarHtml(u)}
           <span><span class="cell-fullname" style="font-size:13px;">${escapeHtml(u.full_name || u.email || '—')}</span>
-          <span class="cell-email">${escapeHtml(u.role || '')}</span></span>
+          <span class="cell-email">${escapeHtml([u.role, u.school].filter(Boolean).join(' · '))}</span></span>
         </div>
       </td>
-      <td class="hide-sm muted-cell">${escapeHtml(u.school || '—')}</td>
       <td class="num"><strong>${u.visits}</strong></td>
       <td class="num">${u.logins}</td>
       <td class="num hide-sm">${u.days_active}</td>
@@ -856,7 +854,7 @@ async function loadDrawerActivity(id) {
   });
   barChart($('drawerChart'), {
     values: daily, labels, ticks: labels.map((l, i) => i % 30 === 0 ? l.replace(/^\w+ /, '') : ''),
-    tickEvery: 1, height:90, unit:'visits'
+    tickEvery: 1, height:110, unit:'visits'
   });
 }
 
@@ -873,9 +871,9 @@ function renderOverview(o) {
     { n:o.classes, label:'Classes', sub:'', cls:'' },
     { n:o.admins, label:'Admins', sub:'', cls:'' },
   ];
-  $('overviewBand').innerHTML = cards.map(c => `
+  $('accountStats').innerHTML = cards.map(c => `
     <div class="ov-stat">
-      <div class="ov-n ${c.cls}">${c.n == null ? '—' : c.n}</div>
+      <div class="ov-n ${c.cls}">${c.n == null ? '—' : escapeHtml(fmtN(c.n))}</div>
       <div class="ov-label">${escapeHtml(c.label)}</div>
       ${c.sub ? `<div class="ov-sub">${escapeHtml(c.sub)}</div>` : ''}
     </div>`).join('');
@@ -916,6 +914,7 @@ function applyFilters() {
     return 0;
   });
 
+  shownRows = 50;
   renderAccounts();
   document.querySelectorAll('#accountsTable th').forEach(th => {
     th.classList.toggle('sorted', th.dataset.sort === sortKey);
@@ -927,7 +926,7 @@ function applyFilters() {
 function renderAccounts() {
   const body = $('accountsBody');
   $('accountsEmpty').style.display = filtered.length ? 'none' : 'block';
-  body.innerHTML = filtered.map(u => {
+  body.innerHTML = filtered.slice(0, shownRows).map(u => {
     const role = effectiveRole(u);
     const roleCls = role === 'admin' ? 'role-admin' : role === 'teacher' ? 'role-teacher' : 'role-student';
     const color = (/^#[0-9A-Fa-f]{6}$/.test(u.avatar_color||'')) ? u.avatar_color : '#0E1E3F';
@@ -955,7 +954,10 @@ function renderAccounts() {
   body.querySelectorAll('.adm-row').forEach(r => {
     r.addEventListener('click', () => openDrawer(r.dataset.id));
   });
-  $('resultCount').textContent = `${filtered.length} of ${ALL.length} account${ALL.length === 1 ? '' : 's'}`;
+  const n = v => v.toLocaleString('en-GB'), shown = Math.min(shownRows, filtered.length);
+  $('resultCount').textContent = (shown < filtered.length ? `Showing ${n(shown)} of ${n(filtered.length)}` : n(filtered.length))
+    + (filtered.length < ALL.length ? ` matching, from ${n(ALL.length)} accounts` : ` account${filtered.length === 1 ? '' : 's'}`);
+  $('moreAccounts').hidden = shown >= filtered.length;
 }
 
 function renderSchools() {
@@ -1001,6 +1003,7 @@ function wireControls() {
       applyFilters();
     });
   });
+  $('moreAccounts').addEventListener('click', () => { shownRows += 100; renderAccounts(); });
   $('exportBtn').addEventListener('click', exportCsv);
 
   $('drawerClose').addEventListener('click', closeDrawer);
