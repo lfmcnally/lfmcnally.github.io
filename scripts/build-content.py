@@ -346,6 +346,7 @@ def night_look(rel, out):
     ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
     css = '<link rel="stylesheet" href="/version2/assets/night/%s.css">\n'
     out = out.replace(ui, ui + css % 'night' + (css % 'homeric-world' if rel in HOMERIC_PAGES else ''), 1)
+    if '/myth-and-religion/temples/' in rel: out = out.replace("Augustus's election in 13 BC", "Augustus's election in 12 BC")   # date slip in the source
     if '/1-2-mycenae/' in rel: out = re.sub(r'[ \t]*<li><br></li>\n', '', out)   # an empty bullet in the source
     topic = rel.split('/')[-2]
     if rel in NIGHT_PAGES and os.path.exists(os.path.join(ROOT, 'scripts/exam-questions', topic + '.html')):
