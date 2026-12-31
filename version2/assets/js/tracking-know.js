@@ -5,17 +5,17 @@
 // vocabulary words and Class Civ questions alike:
 //   0 Not tried yet            no record, or no attempts
 //   1 Mostly gets it wrong     below 0.95, right less than half the time
-//   2 Gets it right sometimes  below 0.95, right at least half the time
+//   2 Still learning           below 0.95, right at least half the time
 //   3 Knows it                 p_know of 0.95 or more
 // The rule about three different days (distinct_correct_days) still decides
 // reviews, in the testers; it plays no part here.
 //
 // The rest is what the two pages share on screen: the pop-up box (sheet), the
-// full-screen Do Now (board), word lists and the message at the bottom.
+// full-screen views (screen, and board for the Do Now), word lists and the message at the bottom.
 (function () {
   'use strict';
   const KNOWS = 0.95;
-  const LEVELS = ['Not tried yet', 'Mostly gets it wrong', 'Gets it right sometimes', 'Knows it'];
+  const LEVELS = ['Not tried yet', 'Mostly gets it wrong', 'Still learning', 'Knows it'];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -63,7 +63,7 @@
   // Left and right go through the squares in order; up and down go to the
   // nearest square in the row above or below.
   function nextSquare(b, key) {
-    const all = Array.from(document.querySelectorAll('[data-sq]')), i = all.indexOf(b);
+    const all = Array.from((b.closest('[role=dialog]') || document).querySelectorAll('[data-sq]')), i = all.indexOf(b);
     if (key === 'ArrowRight') return all[i + 1];
     if (key === 'ArrowLeft') return all[i - 1];
     const dir = key === 'ArrowDown' ? 1 : -1, r = b.getBoundingClientRect();
@@ -128,11 +128,33 @@
   }
 
   // ── the board: every question at once, for the class to write down ──
-  let B = null;
+  let B = null, fit = null;
+  // Anything that fills the screen. `opts.fit(el)` is called to size it: at
+  // once, when the lettering arrives, and whenever the window changes.
+  function screen(html, opts) {
+    const l = build();
+    hold();
+    l.over.hidden = true;
+    B = null;
+    fit = opts.fit || null;
+    l.board.className = 'board ' + opts.cls;
+    l.board.setAttribute('aria-label', opts.label);
+    l.board.innerHTML = html;
+    l.board.hidden = false;
+    refit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
+    l.board.querySelector('[data-tp-close]').focus();
+    return l.board;
+  }
+  function refit() {
+    if (!layers || layers.board.hidden) return;
+    if (B) fitBoard(); else if (fit) fit(layers.board);
+  }
   function board(items, opts) {
     const l = build();
     hold();
     l.over.hidden = true;
+    l.board.setAttribute('aria-label', 'Do Now');
     B = { items, civ: !!(opts && opts.civ), seen: new Set() };
     l.board.className = 'board donow' + (B.civ ? ' civ' : '');
     l.board.innerHTML = `<div class="row"><h2>Do Now</h2><div class="row"><button type="button" class="lamp" data-tp-all></button><button type="button" data-tp-close>Close</button></div></div>
@@ -142,7 +164,7 @@
     paintBoard();
     fitBoard();
     // The lettering can arrive after the first measure.
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (B) fitBoard(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
     l.board.querySelector('[data-tp-all]').focus();
   }
   function paintBoard() {
@@ -165,7 +187,7 @@
       cards.some(b => b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1);
     for (let f = 0.96; f >= 0.4 && over(); f -= 0.04) el.style.setProperty('--fit', f.toFixed(2));
   }
-  window.addEventListener('resize', () => { if (layers && !layers.board.hidden) fitBoard(); });
+  window.addEventListener('resize', refit);
 
   function onClick(e) {
     const b = e.target.closest('button');
@@ -189,5 +211,5 @@
     else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
   }
 
-  window.ClassicaliaKnow = { LEVELS, level, knows, faded, describe, esc, cap, list, niceDay, isoDay, daysFromNow, wordList, nextSquare, sheet, close, board, toast, isOpen };
+  window.ClassicaliaKnow = { LEVELS, level, knows, faded, describe, esc, cap, list, niceDay, isoDay, daysFromNow, wordList, nextSquare, sheet, close, screen, board, toast, isOpen };
 })();

@@ -6,6 +6,7 @@
 //   • "What do I know?": pick chapters or topics, see what is known and what
 //     is left to learn, and practise just that
 //   • "Every question" (or word): a coloured square for each one in the course
+// The button in the heading opens all the squares at once, filling the screen.
 // The sidebar (tracking-nav.js) lists the courses; choosing one switches
 // course in place.
 //
@@ -138,6 +139,7 @@
     const known = map.get(type);
     const me = C = Object.assign({ type, civ: isCiv(type), label: map.labelFor(type), stored: new Map(), offline: false, doNow: null, goal: null, picks: null }, courseOf(type));
     drawn = false; tab = 'learn'; covered = false;
+    $('allBtn').hidden = true;
     $('topbarTitle').innerHTML = `<b>${esc(C.label)}</b>`;
     const hub = map.hubFor(type) || {}, link = $('cdSubject');
     link.hidden = !hub.subject;
@@ -316,25 +318,111 @@
 
   // ── 3. A square for every question or word ──
   // The same squares, colours and order as the class page shows for one pupil.
-  const MINE = ['Not tried yet', 'You mostly get it wrong', 'You get it right sometimes', 'You know it'];
+  const MINE = ['Not tried yet', 'You mostly get it wrong', 'You’re still learning it', 'You know it'];
+  const squaresOf = g => C.items.map((it, i) => ({ it, i, l: K.level(rec(it)) })).filter(x => x.it.g === g.id)
+    .sort((x, y) => (x.l || 9) - (y.l || 9));
+  const squareKey = () => `<div class="key">${[3, 2, 1, 0].map(l => `<span><i class="s${l}"></i>${MINE[l]}</span>`).join('')}</div>`;
+  const squareBar = id => `<div class="sq${C.civ ? ' civ' : ''}" id="${id}" aria-live="polite"><span class="note">Tap a square to see the ${C.civ ? 'question' : 'word'} and how you’ve done on it.</span></div>`;
   function squaresBox() {
     const one = C.civ ? 'question' : 'word';
     const block = g => {
-      const its = C.items.map((it, i) => ({ it, i, l: K.level(rec(it)) })).filter(x => x.it.g === g.id)
-        .sort((x, y) => (x.l || 9) - (y.l || 9));
-      const kn = its.filter(x => x.l === 3).length;
+      const its = squaresOf(g), kn = its.filter(x => x.l === 3).length;
       return `<div class="sqh"><h3>${esc(g.label)}</h3><span class="note">${its.some(x => x.l) ? `You know ${kn} of ${its.length}` : 'Not started'}</span></div>
         <div class="sqs">${its.map(x => `<button type="button" class="s${x.l}" data-sq="${x.i}" tabindex="-1" aria-label="${esc(x.it.a)}: ${MINE[x.l]}"></button>`).join('')}</div>`;
     };
     return `<div class="head"><h2>Every ${one}</h2><p>One square for each ${one} in the course.</p></div>
-      <div class="sqtop"><div class="sq${C.civ ? ' civ' : ''}" id="ppSq" aria-live="polite"><span class="note">Tap a square to see the ${one} and how you’ve done on it.</span></div>
-      <div class="key">${[3, 2, 1, 0].map(l => `<span><i class="s${l}"></i>${MINE[l]}</span>`).join('')}</div></div>${C.groups.map(block).join('')}`;
+      <div class="sqtop">${squareBar('ppSq')}
+      ${squareKey()}</div>${C.groups.map(block).join('')}`;
   }
   function showSquare(b) {
-    const it = C.items[+b.dataset.sq];
-    document.querySelectorAll('.sqs button[tabindex="0"], .sqs .on').forEach(e => { e.classList.remove('on'); e.tabIndex = -1; });
+    const it = C.items[+b.dataset.sq], wall = b.closest('.wall');
+    (wall || $('ppSquares')).querySelectorAll('.sqs button[tabindex="0"], .sqs .on').forEach(e => { e.classList.remove('on'); e.tabIndex = -1; });
     b.classList.add('on'); b.tabIndex = 0;
-    $('ppSq').innerHTML = `<b>${esc(it.a)}</b><span>${esc(it.b)}</span><span class="note">${K.describe(rec(it)).replace(K.LEVELS[K.level(rec(it))], MINE[K.level(rec(it))])}</span>`;
+    const bar = $(wall ? 'wallSq' : 'ppSq');
+    bar.innerHTML = `<b>${esc(it.a)}</b><span>${esc(it.b)}</span><span class="note">${K.describe(rec(it)).replace(K.LEVELS[K.level(rec(it))], MINE[K.level(rec(it))])}</span>`;
+    if (wall) fitBar(bar);
+  }
+
+  // ── every square at once, filling the screen ──
+  function openWall() {
+    const many = noun(2), kn = C.items.filter(knowsIt).length;
+    const block = g => {
+      const its = squaresOf(g);
+      return `<section class="wallg" data-n="${its.length}"><div class="sqh"><h3>${esc(g.label)}</h3><span class="note">${its.filter(x => x.l === 3).length} of ${its.length}</span></div>
+        <div class="sqs">${its.map(x => `<button type="button" class="s${x.l}" data-sq="${x.i}" tabindex="-1" aria-label="${esc(x.it.a)}: ${MINE[x.l]}"></button>`).join('')}</div></section>`;
+    };
+    const el = K.screen(`<div class="walltop"><h2>All my ${many}</h2><p>${esc(C.label)}: you know ${kn} of ${C.items.length}</p><button type="button" data-tp-close>Close</button></div>
+      <div>${squareBar('wallSq')}${squareKey()}</div><div class="wallsqs">${C.groups.map(block).join('')}</div>`,
+      { cls: 'wall', label: 'All my ' + many, fit: fitWall });
+    el.querySelector('[data-sq]').tabIndex = 0;
+  }
+  const onPhone = () => window.innerWidth <= 640 || (window.innerHeight <= 500 && matchMedia('(pointer:coarse)').matches);
+  // The biggest squares, and the number of columns, that show the whole course
+  // without scrolling. Chapters stay whole and in order, down each column. If
+  // even 14px squares are too big, they are a comfortable size and it scrolls.
+  function fitWall(el) {
+    const area = el.querySelector('.wallsqs'), gs = Array.from(area.querySelectorAll('.wallg')), at = document.activeElement;
+    const W = area.clientWidth, H = area.clientHeight, HEAD = 32, BETWEEN = 14, GUTTER = 34;
+    const counts = gs.map(g => +g.dataset.n), widest = Math.max(1, Math.floor((W + GUTTER) / ((C.civ ? 300 : 210) + GUTTER)));
+    const gapFor = s => s >= 24 ? 5 : s >= 18 ? 4 : 3;
+    // Heights of the chapters when squares are `s` wide in `c` columns.
+    const heights = (s, c) => {
+      const gap = gapFor(s), per = Math.max(1, Math.floor(((W - GUTTER * (c - 1)) / c + gap) / (s + gap)));
+      return counts.map(n => HEAD + Math.ceil(n / per) * (s + gap) - gap);
+    };
+    // Fill each column up to `limit`: how many chapters go in each.
+    const fill = (hs, limit) => {
+      const cols = [0]; let y = 0;
+      hs.forEach(h => {
+        if (y && y + BETWEEN + h > limit) { cols.push(0); y = 0; }
+        y += (y ? BETWEEN : 0) + h; cols[cols.length - 1]++;
+      });
+      return cols;
+    };
+    const most = Math.min(widest, gs.length);
+    // Even columns: the shortest limit that still needs no more than `c`.
+    const share = (s, c) => {
+      const hs = heights(s, c);
+      let lo = Math.max(...hs), hi = hs.reduce((a, h) => a + h + BETWEEN, 0);
+      while (hi - lo > 1) { const mid = (lo + hi) / 2; if (fill(hs, mid).length <= c) hi = mid; else lo = mid; }
+      const cols = fill(hs, lo).length <= c ? fill(hs, lo) : fill(hs, hi);
+      return { s, c, cols, tall: fill(hs, lo).length <= c ? lo : hi };
+    };
+    const best = s => {
+      let b = null;
+      for (let c = 1; c <= most; c++) { const x = share(s, c); if (!b || x.tall < b.tall) b = x; }
+      return b;
+    };
+    const lay = x => {
+      const cols = x.cols.map(() => { const d = document.createElement('div'); d.className = 'wallcol'; return d; });
+      let k = 0;
+      x.cols.forEach((n, i) => { while (n--) cols[i].appendChild(gs[k++]); });
+      area.replaceChildren(...cols);
+      area.style.setProperty('--sq', x.s + 'px');
+      area.style.setProperty('--sqgap', gapFor(x.s) + 'px');
+      area.style.setProperty('--cols', x.c);
+    };
+    if (onPhone()) lay(W > 640 ? share(30, Math.min(2, most)) : { s: 30, c: 1, cols: [gs.length] });
+    else {
+      let s = 44, x = null;
+      for (; s >= 14; s--) {
+        x = best(s);
+        if (x.tall > H) continue;
+        lay(x);
+        if (area.scrollHeight <= area.clientHeight + 1) break;   // a long name can take a second line
+      }
+      if (s < 14) lay(best(22));
+    }
+    if (at && area.contains(at)) at.focus({ preventScroll: true });
+    fitBar($('wallSq'));
+  }
+  // The bar keeps its height, so the squares stay still under the pointer; a
+  // long answer is written smaller. On a phone the bar grows instead.
+  function fitBar(bar) {
+    bar.style.fontSize = '';
+    bar.scrollTop = 0;
+    if (onPhone()) return;
+    for (let f = 17; f >= 14 && bar.scrollHeight > bar.clientHeight + 1; f--) bar.style.fontSize = f + 'px';
   }
 
   function draw() {
@@ -348,6 +436,8 @@
       <section class="box squares" id="ppSquares">${squaresBox()}</section>`;
     const sq = document.querySelector('#ppSquares [data-sq]');
     if (sq) sq.tabIndex = 0;
+    $('allBtn').textContent = 'See all my ' + noun(2);
+    $('allBtn').hidden = false;
     drawn = true;
   }
   // Redraw one part and put the keyboard back where it was.
@@ -388,7 +478,7 @@
       <h3>What counts as knowing it</h3><p>Every answer you give moves your score for that ${one} up or down. When it is high enough that we can be sure you weren’t guessing, the ${one} counts as one you know. Get it wrong later and it can go back to your “To learn” list.</p>
       ${civ ? '' : '<h3>Keeping what you’ve learnt</h3><p>Words you know come back for a quick check after a week or so, then after longer and longer gaps, so they stay in your memory.</p>'}
       <h3>Getting ready for a test</h3><p>Pick the ${civ ? 'topics' : 'chapters or sets'} it is on. “To learn” shows what you don’t know yet. Cover the ${civ ? 'answers' : 'meanings'} to test yourself, then tap one to check it. “Practise the ones I don’t know” asks only those.</p>
-      <h3>Every ${one}</h3><p>Each square is one ${one}, coloured by how well you know it. Point at a square, or tap it, to see the ${one}, the ${civ ? 'answer' : 'meaning'} and how many times you’ve got it right.</p>`, { label: 'How this page works' });
+      <h3>Every ${one}</h3><p>Each square is one ${one}, coloured by how well you know it. Point at a square, or tap it, to see the ${one}, the ${civ ? 'answer' : 'meaning'} and how many times you’ve got it right. “See all my ${many}”, at the top, fills the screen with every square in the course.</p>`, { label: 'How this page works' });
   }
 
   // ── events ──
@@ -403,9 +493,10 @@
       return;
     }
     if (e.target.closest('#helpBtn')) { help(); return; }
+    if (e.target.closest('#allBtn')) { openWall(); return; }
     const b = e.target.closest('.tp button'), d = b && b.dataset;
     if (!b) return;
-    if (d.sq) { showSquare(b); return; }
+    if (d.sq) { showSquare(b); if (b.closest('.wall')) b.scrollIntoView({ block: 'nearest' }); return; }
     if (d.course) {
       b.setAttribute('aria-pressed', b.classList.toggle('on'));
       document.querySelector('[data-savecourses]').disabled = !document.querySelector('[data-course][aria-pressed="true"]');
@@ -425,11 +516,11 @@
     else if (d.goal) { C.goal.editing = d.goal === 'edit'; redraw('ppGoal', goalLine(), d.goal === 'edit' ? '#goalInput' : '[data-goal]'); }
   });
   document.addEventListener('mouseover', e => {
-    const b = e.target.closest('#ppSquares [data-sq]');
+    const b = e.target.closest('#ppSquares [data-sq], .wall [data-sq]');
     if (b && matchMedia('(hover:hover)').matches) showSquare(b);
   });
   document.addEventListener('keydown', e => {
-    const b = e.target.closest && e.target.closest('#ppSquares [data-sq]');
+    const b = e.target.closest && e.target.closest('#ppSquares [data-sq], .wall [data-sq]');
     if (!b || !/^Arrow/.test(e.key)) return;
     e.preventDefault();
     const next = K.nextSquare(b, e.key);
@@ -443,7 +534,7 @@
   });
   window.addEventListener('popstate', () => {
     const t = new URLSearchParams(location.search).get('course');
-    if (t && C && t !== C.type) setCourse(t);
+    if (t && C && t !== C.type) { K.close(); setCourse(t); }
   });
   // Coming back to the page (from a tester, or another tab): a Do Now may have
   // started and answers will have changed.
