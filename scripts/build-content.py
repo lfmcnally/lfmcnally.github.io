@@ -346,8 +346,10 @@ def night_look(rel, out):
     css = '<link rel="stylesheet" href="/version2/assets/night/%s.css">\n'
     out = out.replace(ui, ui + css % 'night' + (css % 'homeric-world' if rel in HOMERIC_PAGES else ''), 1)
     if '/1-2-mycenae/' in rel: out = re.sub(r'[ \t]*<li><br></li>\n', '', out)   # an empty bullet in the source
-    if '/the-gods/' not in rel: return out
-    out = exam_questions('the-gods', out)
+    topic = rel.split('/')[-2]
+    if rel in NIGHT_PAGES and os.path.exists(os.path.join(ROOT, 'scripts/exam-questions', topic + '.html')):
+        out = exam_questions(topic, out)
+    if topic != 'the-gods': return out
     start = out.index('<section id="gr-gods">')
     end = out.index('</section>', start)
     sec = out[start:end]
