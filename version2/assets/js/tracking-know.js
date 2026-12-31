@@ -59,6 +59,25 @@
       `<li><b>${esc(it.a)}${civ ? n(it) : ''}</b><span>${esc(it.b)}${civ ? '' : n(it)}</span></li>`).join('')}</ul>`;
   }
 
+  // ── a square for every word ──
+  // Left and right go through the squares in order; up and down go to the
+  // nearest square in the row above or below.
+  function nextSquare(b, key) {
+    const all = Array.from(document.querySelectorAll('[data-sq]')), i = all.indexOf(b);
+    if (key === 'ArrowRight') return all[i + 1];
+    if (key === 'ArrowLeft') return all[i - 1];
+    const dir = key === 'ArrowDown' ? 1 : -1, r = b.getBoundingClientRect();
+    let next = null, row = null, best = Infinity;
+    for (let j = i + dir; j >= 0 && j < all.length; j += dir) {
+      const q = all[j].getBoundingClientRect();
+      if (Math.abs(q.top - r.top) < 4) continue;
+      if (row === null) row = q.top;
+      if (Math.abs(q.top - row) > 4) break;
+      if (Math.abs(q.left - r.left) < best) { best = Math.abs(q.left - r.left); next = all[j]; }
+    }
+    return next;
+  }
+
   // ── layers over the page ──
   let layers = null;
   function build() {
@@ -170,5 +189,5 @@
     else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
   }
 
-  window.ClassicaliaKnow = { LEVELS, level, knows, faded, describe, esc, cap, list, niceDay, isoDay, daysFromNow, wordList, sheet, close, board, toast, isOpen };
+  window.ClassicaliaKnow = { LEVELS, level, knows, faded, describe, esc, cap, list, niceDay, isoDay, daysFromNow, wordList, nextSquare, sheet, close, board, toast, isOpen };
 })();

@@ -28,6 +28,7 @@
 <script src="/version2/tools/quiz/data/homeric-4.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/version2/assets/js/supabase-client.js"></script>
+<script src="/shared/co-teacher.js"></script>
 <script src="/version2/assets/js/course-map.js"></script>
 <script src="/version2/assets/js/homework.js"></script>
 <script src="/version2/assets/js/tracking-know.js"></script>
@@ -363,9 +364,9 @@ body { background:#f4f6fa; }
   <section class="box" id="cpMarkbook"><p class="note">Loading your classes…</p></section>
 </div>
 
-<div data-shell="footer"></div>
   </main>
 </div>
+<div data-shell="footer"></div>
 
 <script>
 // ═══════════════════════════════════════════════════════
@@ -693,8 +694,10 @@ let coTaughtIds = new Set();  // class ids I co-teach rather than own
 let currentClassIdx = 0;
 
 async function init() {
-  const { data: authData } = await window.supabase.auth.getUser();
-  const user = authData && authData.user;
+  // The stored session, rather than a round trip to check it: every query is
+  // checked by the database anyway.
+  const { data: authData } = await window.supabase.auth.getSession();
+  const user = authData && authData.session && authData.session.user;
   if (!user) {
     showEmptyState('You need to be signed in to view the teacher dashboard. <a href="/auth/login.html" >Sign in</a>.');
     return;
@@ -707,7 +710,6 @@ async function init() {
   }
   // Nav avatar + dropdown handled by /version2/assets/js/account-menu.js.
   myTeacherId = user.id;
-  await reloadClasses();
   document.getElementById('btnCreateClass').addEventListener('click', () => openModal('modalCreateClass'));
   document.getElementById('btnManageClasses').addEventListener('click', openManageClasses);
   // Deep-link from the sidebar "+ New › New class" quick-create.
@@ -728,6 +730,7 @@ async function init() {
     document.getElementById('asResults').innerHTML = '';
     openModal('modalAddStudents');
   });
+  await reloadClasses();
 }
 
 // Supabase / PostgREST caps each response at ~1000 rows (db-max-rows). A full
@@ -759,8 +762,11 @@ async function reloadClasses() {
 
   // select('*') so we tolerate the optional position/archived columns being
   // absent (before migration 047 is applied) without erroring.
-  const { data: classRows, error: clsErr } = await window.supabase
-    .from('v2_classes').select('*');
+  // Classes I co-teach (migration 081) are asked for at the same time.
+  const [{ data: classRows, error: clsErr }, { data: coRows, error: coErr }] = await Promise.all([
+    window.supabase.from('v2_classes').select('*'),
+    window.supabase.from('v2_class_teachers').select('class_id').eq('teacher_id', myTeacherId)
+  ]);
   if (clsErr) {
     showEmptyState('Could not load your classes. ' + escapeHtml(clsErr.message));
     return;
@@ -776,11 +782,9 @@ async function reloadClasses() {
     if (pa !== pb) return pa - pb;
     return String(a.created_at).localeCompare(String(b.created_at));
   });
-  // Classes I co-teach (migration 081). RLS already returns them from
-  // v2_classes, but only the rows listed here are mine to teach — anything
-  // else RLS surfaced (e.g. a class I'm a member of) is not.
-  const { data: coRows, error: coErr } = await window.supabase
-    .from('v2_class_teachers').select('class_id').eq('teacher_id', myTeacherId);
+  // RLS already returns co-taught classes from v2_classes, but only the rows
+  // listed in coRows are mine to teach — anything else RLS surfaced (e.g. a
+  // class I'm a member of) is not.
   if (coErr) console.warn('Could not load co-taught classes:', coErr.message);
   coTaughtIds = new Set((coRows || []).map(r => r.class_id));
 
@@ -794,14 +798,18 @@ async function reloadClasses() {
   // Restore/Delete buttons that RLS would refuse.
   const archivedRows = owned.filter(r => !!r.archived && !coTaughtIds.has(r.id));
 
-  // Archived classes only need a name + headcount for the manage modal.
-  // Counts run in parallel rather than one-after-another.
-  archivedClasses = await Promise.all(archivedRows.map(async (c) => {
-    const { count } = await window.supabase
-      .from('v2_class_members').select('student_id', { count: 'exact', head: true })
-      .eq('class_id', c.id);
-    return { id: c.id, name: c.name, type: c.type, studentCount: count || 0 };
-  }));
+  // Every class's roll in one go. Archived classes only need a headcount.
+  const roll = new Map(owned.map(r => [r.id, []]));
+  if (owned.length) {
+    (await fetchAllRows(() => window.supabase
+      .from('v2_class_members')
+      .select('class_id, student_id, users:student_id (id, full_name, email)')
+      .in('class_id', owned.map(r => r.id))
+      .order('class_id', { ascending: true })
+      .order('student_id', { ascending: true })))
+      .forEach(m => roll.get(m.class_id).push(m));
+  }
+  archivedClasses = archivedRows.map(c => ({ id: c.id, name: c.name, type: c.type, studentCount: roll.get(c.id).length }));
 
   if (activeRows.length === 0) {
     classes = [];
@@ -818,98 +826,111 @@ async function reloadClasses() {
   }
   document.getElementById('btnAddStudents').disabled = false;
 
-  // Build each class in parallel. Within a class, the per-student BKT and
-  // session reads are batched into a single query each (filtered by the whole
-  // member list) instead of two queries per student — the old N+1 that made
-  // loading slow for teachers with several full classes.
-  classes = await Promise.all(activeRows.map(async (c) => {
-    const cls = { id: c.id, name: c.name, type: c.type, courses: Array.isArray(c.courses) ? c.courses : [], students: [], weeklyGoal: (c.weekly_goal != null ? c.weekly_goal : null), chapter: (c.grammar_chapter != null ? c.grammar_chapter : null) };
-    const { data: members } = await window.supabase
-      .from('v2_class_members')
-      .select('student_id, users:student_id (id, full_name, email)')
-      .eq('class_id', c.id);
-    const memberRows = members || [];
-    // A class can cover more than one course (Classical Civ does), so read
-    // every list it draws on in one query and keep the list on each row.
-    const vocabLists = vocabListsFor(cls);
-    cls.vocabLists = vocabLists;
-    const studentIds = memberRows.map(m => m.student_id);
-
-    // One batched query each for the whole class, run together.
-    const bktByStudent = new Map();
-    const sessByStudent = new Map();
-    if (vocabLists.length && studentIds.length) {
-      const [bktRows, sessRows] = await Promise.all([
-        fetchAllRows(() => window.supabase
-          .from('vocab_bkt')
-          .select('student_id, vocab_list, word_latin, p_know, trials, correct, last_seen_at, distinct_correct_days, next_review_at')
-          .in('student_id', studentIds)
-          .in('vocab_list', vocabLists)
-          .order('student_id', { ascending: true })
-          .order('word_latin', { ascending: true })),
-        fetchAllRows(() => window.supabase
-          .from('vocab_sessions')
-          .select('student_id, vocab_list, started_at, answered')
-          .in('student_id', studentIds)
-          .in('vocab_list', vocabLists)
-          .order('student_id', { ascending: true })
-          .order('started_at', { ascending: true }))
-      ]);
-      for (const row of bktRows) {
-        if (!bktByStudent.has(row.student_id)) bktByStudent.set(row.student_id, []);
-        bktByStudent.get(row.student_id).push(row);
-      }
-      for (const row of sessRows) {
-        if (!sessByStudent.has(row.student_id)) sessByStudent.set(row.student_id, []);
-        sessByStudent.get(row.student_id).push(row);
-      }
-    }
-
-    for (const m of memberRows) {
+  // The list of classes can be drawn now. What the pupils have practised is
+  // read one class at a time, the one on screen first: see loadClassData.
+  classes = activeRows.map(c => {
+    const cls = { id: c.id, name: c.name, type: c.type, courses: Array.isArray(c.courses) ? c.courses : [], weeklyGoal: (c.weekly_goal != null ? c.weekly_goal : null), chapter: (c.grammar_chapter != null ? c.grammar_chapter : null) };
+    // A class can cover more than one course (Classical Civ does).
+    cls.vocabLists = vocabListsFor(cls);
+    cls.students = roll.get(c.id).map(m => {
       const u = m.users || {};
-      const student = {
+      return {
         id: m.student_id,
         name: u.full_name || (u.email || '').split('@')[0] || 'Unnamed',
         email: u.email,
         words: new Map(),
+        sessions: [],
         lastSeen: null,
         sessionCount: 0,
         practiceDays: 0,
         answeredThisWeek: 0
       };
-      for (const row of (bktByStudent.get(m.student_id) || [])) {
-        student.words.set(row.word_latin, {
-          p: row.p_know,
-          t: row.trials,
-          correct: row.correct,
-          list: row.vocab_list || null,
-          last_seen_at: row.last_seen_at,
-          distinct_correct_days: row.distinct_correct_days || 0,
-          next_review_at: row.next_review_at || null
-        });
-        if (!student.lastSeen || (row.last_seen_at && row.last_seen_at > student.lastSeen)) {
-          student.lastSeen = row.last_seen_at;
-        }
-      }
-      const sess = sessByStudent.get(m.student_id) || [];
-      student.sessions = sess;          // kept so the course filter can re-count
-      student.sessionCount = sess.length;
-      student.practiceDays = new Set(sess.map(r => (r.started_at || '').slice(0, 10)).filter(Boolean)).size;
-      const weekStart = startOfThisWeekISO();
-      student.answeredThisWeek = sess.reduce((n, r) =>
-        n + ((r.started_at && r.started_at >= weekStart) ? (r.answered | 0) : 0), 0);
-      cls.students.push(student);
-    }
+    });
     return cls;
-  }));
+  });
   // Restore the previously-selected class by id where possible.
   const restored = classes.findIndex(c => c.id === prevId);
   currentClassIdx = restored >= 0 ? restored : Math.min(currentClassIdx, classes.length - 1);
 
   renderClassTabs();
   hideEmptyState();
-  renderClass(currentClassIdx);
   if (document.getElementById('modalManageClasses').style.display === 'block') renderManageList();
+  await showClass(currentClassIdx);
+  loadOtherClasses(classes);
+}
+
+// Read what a class's pupils have practised, once. A few pupils to a query,
+// all sent together: a full class runs to thousands of rows, and asking for
+// them a thousand at a time in turn is what made this page slow.
+const PUPILS_PER_QUERY = 3;
+function loadClassData(cls) {
+  if (cls.loading) return cls.loading;
+  return cls.loading = (async () => {
+    const byId = new Map(cls.students.map(s => [s.id, s])), ids = Array.from(byId.keys()), jobs = [];
+    const weekStart = startOfThisWeekISO();
+    for (let i = 0; cls.vocabLists.length && i < ids.length; i += PUPILS_PER_QUERY) {
+      const some = ids.slice(i, i + PUPILS_PER_QUERY);
+      jobs.push(fetchAllRows(() => window.supabase
+        .from('vocab_bkt')
+        .select('student_id, vocab_list, word_latin, p_know, trials, correct, last_seen_at, distinct_correct_days, next_review_at')
+        .in('student_id', some)
+        .in('vocab_list', cls.vocabLists)
+        .order('student_id', { ascending: true })
+        .order('vocab_list', { ascending: true })
+        .order('word_latin', { ascending: true })).then(rows => rows.forEach(row => {
+          const student = byId.get(row.student_id);
+          student.words.set(row.word_latin, {
+            p: row.p_know,
+            t: row.trials,
+            correct: row.correct,
+            list: row.vocab_list || null,
+            last_seen_at: row.last_seen_at,
+            distinct_correct_days: row.distinct_correct_days || 0,
+            next_review_at: row.next_review_at || null
+          });
+          if (!student.lastSeen || (row.last_seen_at && row.last_seen_at > student.lastSeen)) student.lastSeen = row.last_seen_at;
+        })));
+      jobs.push(fetchAllRows(() => window.supabase
+        .from('vocab_sessions')
+        .select('student_id, vocab_list, started_at, answered')
+        .in('student_id', some)
+        .in('vocab_list', cls.vocabLists)
+        .order('student_id', { ascending: true })
+        .order('started_at', { ascending: true })).then(rows => rows.forEach(row => byId.get(row.student_id).sessions.push(row))));
+    }
+    await Promise.all(jobs);
+    for (const student of cls.students) {
+      const sess = student.sessions;     // kept so the course filter can re-count
+      student.sessionCount = sess.length;
+      student.practiceDays = new Set(sess.map(r => (r.started_at || '').slice(0, 10)).filter(Boolean)).size;
+      student.answeredThisWeek = sess.reduce((n, r) =>
+        n + ((r.started_at && r.started_at >= weekStart) ? (r.answered | 0) : 0), 0);
+    }
+    cls.loaded = true;
+  })();
+}
+
+// Show a class, reading its data first if that hasn't happened yet.
+async function showClass(idx) {
+  currentClassIdx = idx;
+  const cls = classes[idx];
+  if (!cls.loaded) {
+    view = null;
+    ['courseTabbar', 'cpStarter', 'assignmentsCard', 'btnClassSettings'].forEach(id => { document.getElementById(id).hidden = true; });
+    document.getElementById('topbarTitle').innerHTML = '<b>' + escapeHtml(cls.name) + '</b>';
+    document.getElementById('cpMarkbook').innerHTML = '<p class="note" role="status">Loading ' + escapeHtml(cls.name) + '…</p>';
+    await loadClassData(cls);
+    if (classes[currentClassIdx] !== cls) return;   // another class was chosen meanwhile
+  }
+  renderClass(idx);
+}
+
+// Then the other classes, one after another, so they open at once.
+async function loadOtherClasses(list) {
+  for (const cls of list) {
+    if (classes !== list) return;   // the list has been read again since
+    await loadClassData(cls);
+  }
 }
 
 function renderClassTabs() {
@@ -924,7 +945,7 @@ function renderClassTabs() {
       currentClassIdx = i;
       document.querySelectorAll('.class-tab').forEach(t => t.classList.remove('active'));
       btn.classList.add('active');
-      renderClass(i);
+      showClass(i);
     });
     tabsEl.appendChild(btn);
   });
@@ -2457,24 +2478,8 @@ function showSquare(b) {
   b.classList.add('on'); b.tabIndex = 0;
   document.getElementById('cpSq').innerHTML = `<b>${escapeHtml(activeModel.mainLabel(k))}</b><span>${escapeHtml(answerOf(k))}</span><span class="note">${K.describe(panelStudent.words.get(k))}</span>`;
 }
-// Left and right go through the squares in order; up and down go to the
-// nearest square in the row above or below.
 function moveSquare(b, key) {
-  const all = Array.from(document.querySelectorAll('[data-sq]')), i = all.indexOf(b);
-  let next = null;
-  if (key === 'ArrowRight') next = all[i + 1];
-  else if (key === 'ArrowLeft') next = all[i - 1];
-  else {
-    const dir = key === 'ArrowDown' ? 1 : -1, r = b.getBoundingClientRect();
-    let row = null, best = Infinity;
-    for (let j = i + dir; j >= 0 && j < all.length; j += dir) {
-      const q = all[j].getBoundingClientRect();
-      if (Math.abs(q.top - r.top) < 4) continue;
-      if (row === null) row = q.top;
-      if (Math.abs(q.top - row) > 4) break;
-      if (Math.abs(q.left - r.left) < best) { best = Math.abs(q.left - r.left); next = all[j]; }
-    }
-  }
+  const next = K.nextSquare(b, key);
   if (next) { showSquare(next); next.focus(); }
 }
 
@@ -2849,23 +2854,8 @@ async function addCoTeacher(id) {
   if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
   const restore = () => { if (btn) { btn.disabled = false; btn.textContent = 'Add'; } };
 
-  const { data: teacher, error: lookupErr } = await window.supabase
-    .from('users').select('id, full_name, email, role').eq('email', email).maybeSingle();
-  if (lookupErr) { coTeachError(id, 'Could not look that email up: ' + lookupErr.message); restore(); return; }
-  if (!teacher)  { coTeachError(id, 'No Classicalia account uses that email.'); restore(); return; }
-  if (teacher.role !== 'teacher') { coTeachError(id, 'That account is not a teacher account.'); restore(); return; }
-  if (teacher.id === myTeacherId) { coTeachError(id, 'You already own this class.'); restore(); return; }
-
-  const { error: insErr } = await window.supabase
-    .from('v2_class_teachers').insert({ class_id: id, teacher_id: teacher.id });
-  if (insErr) {
-    // 23505 is the (class_id, teacher_id) uniqueness constraint.
-    coTeachError(id, insErr.code === '23505'
-      ? 'They already co-teach this class.'
-      : 'Could not add them: ' + insErr.message);
-    restore();
-    return;
-  }
+  const res = await window.ClassicaliaCoTeacher.add(window.supabase, id, email, 'v2_class_teachers');
+  if (!res.ok) { coTeachError(id, res.message); restore(); return; }
   input.value = '';
   restore();
   await renderCoTeachers(id);
@@ -2940,7 +2930,7 @@ document.getElementById('mcList').addEventListener('click', (e) => {
     closeModal('modalManageClasses');
     currentClassIdx = idx;
     renderClassTabs();
-    renderClass(idx);
+    showClass(idx);
     return;
   }
   const up = e.target.closest('[data-up]');

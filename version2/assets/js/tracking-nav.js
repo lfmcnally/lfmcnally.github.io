@@ -161,10 +161,12 @@
     try {
       const sb = window.supabase;
       if (sb) {
-        const { data: { user } } = await sb.auth.getUser();
-        if (user) {
-          userId = user.id;
-          const { data } = await sb.from('users').select('role, is_admin').eq('id', user.id).maybeSingle();
+        const { data: { session } } = await sb.auth.getSession();
+        if (session && session.user) {
+          userId = session.user.id;
+          // A student page lists the courses without waiting for the role.
+          if (declaredRole === 'student') fillCourses(aside, userId);
+          const { data } = await sb.from('users').select('role, is_admin').eq('id', userId).maybeSingle();
           if (data) {
             if (declaredRole === 'auto') role = data.role === 'teacher' ? 'teacher' : 'student';
             isAdmin = !!data.is_admin;
@@ -175,7 +177,7 @@
     const courses = aside.querySelector('[data-tnav-courses]');
     if (courses) {
       if (role === 'teacher') courses.remove();
-      else fillCourses(aside, userId);
+      else if (declaredRole !== 'student') fillCourses(aside, userId);
     }
     if (declaredRole === 'auto' || isAdmin) {
       const slot = aside.querySelector('[data-tnav-primary]');

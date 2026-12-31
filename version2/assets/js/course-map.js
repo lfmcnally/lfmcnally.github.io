@@ -195,14 +195,13 @@
   async function resolveMyCourses(userId) {
     if (!userId || !window.supabase) return [];
     const types = new Set();
-    try {
-      const { data, error } = await window.supabase.from('users').select('tracked_courses').eq('id', userId).maybeSingle();
-      if (!error) ((data && data.tracked_courses) || []).forEach(t => types.add(t));
-    } catch (_e) { /* column missing: classes only */ }
-    try {
-      const { data: rows } = await window.supabase.from('v2_class_members').select('v2_classes(type)').eq('student_id', userId);
-      (rows || []).forEach(r => { if (r.v2_classes && r.v2_classes.type) types.add(r.v2_classes.type); });
-    } catch (_e) { /* not in a class */ }
+    const read = q => q.then(r => (r.error ? null : r.data), () => null);   // null: not there yet
+    const [me, rows] = await Promise.all([
+      read(window.supabase.from('users').select('tracked_courses').eq('id', userId).maybeSingle()),
+      read(window.supabase.from('v2_class_members').select('v2_classes(type)').eq('student_id', userId))
+    ]);
+    ((me && me.tracked_courses) || []).forEach(t => types.add(t));
+    (rows || []).forEach(r => { if (r.v2_classes && r.v2_classes.type) types.add(r.v2_classes.type); });
     return Array.from(types).filter(t => byType.has(t));
   }
   // First course that has a progress page, else the first course.
