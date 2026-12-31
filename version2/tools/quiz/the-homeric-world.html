@@ -528,6 +528,8 @@ function startSmart(mode) {
   strategy = mode;                       // 'order' | 'review'
   selected = new Set(subtopics.map(st => st.label));
   pool = topic.questions.map(q => stateById.get(q.id));
+  // Optional: ?unknown=1 (from the progress page) asks only what isn't known yet.
+  if (new URLSearchParams(location.search).get('unknown') === '1') pool = pool.filter(st => !(st.trials > 0 && st.pKnow >= 0.95));
   if (!pool.length) return;
   document.getElementById('doNowBanner').classList.add('hidden');
   sessionAnswered = 0; sessionTarget = pool.length;
@@ -921,11 +923,13 @@ function init() {
   // simply pools their questions.
   const toIdx = TOPICS.findIndex(t => String(t.id) === params.get('to'));
   if (toIdx > topicIdx) {
-    const run = TOPICS.slice(topicIdx, toIdx + 1);
-    if (run.every(t => t.list === run[0].list)) {
+    // &only=<id>,<id> leaves out the topics in between.
+    const only = (params.get('only') || '').split(',').filter(Boolean);
+    const run = TOPICS.slice(topicIdx, toIdx + 1).filter(t => !only.length || only.includes(String(t.id)));
+    if (run.length && run.every(t => t.list === run[0].list)) {
       TOPICS.push({
-        id: run[0].id + '–' + run[run.length - 1].id,
-        title: 'Topics ' + run[0].id + ' to ' + run[run.length - 1].id,
+        id: only.length ? only.join(', ') : run[0].id + '–' + run[run.length - 1].id,
+        title: 'Topics ' + (only.length ? only.join(', ') : run[0].id + ' to ' + run[run.length - 1].id),
         list: run[0].list,
         questions: run.flatMap(t => t.questions)
       });

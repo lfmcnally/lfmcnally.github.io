@@ -4,14 +4,14 @@
 //   type:      v2_classes.type value (also the key used in users.tracked_courses)
 //   label:     human-readable name shown in tabs and the profile picker
 //   vocabList: the vocab_list / bkt-store key in vocab_bkt rows
-//   bodyId:    id of the <div> in dashboard.html that renders this course's
-//              progress (null = not yet wired, treated as "coming soon")
+//   bodyId:    set when the progress page can show this course
+//              (null = not yet wired, treated as "coming soon")
 //   weakSpotsUrl: the tester link that starts a session on the student's
 //              weakest and overdue items (used for "Test my weak spots")
 // }
 //
 // "shipped" is derived: a course is shipped iff bodyId is non-null. Adding a
-// new course means: ship the body block in dashboard.html, then set bodyId
+// new course means: add its data to course-dashboard.js, then set bodyId
 // here. The profile picker, dashboard tab strip, and teacher dashboard all
 // read from the same list.
 
@@ -35,6 +35,17 @@
   function vocabListFor(type) { const c = byType.get(type); return c ? c.vocabList : null; }
   function labelFor(type) { const c = byType.get(type); return c ? c.label : type; }
   function bodyIdFor(type) { const c = byType.get(type); return c ? c.bodyId : null; }
+  // The part of a tester's address that says which chapters, sets or topics to
+  // ask. `ids` are in course order; `only` leaves out any gaps between the
+  // first and last, unless wholeRange says there are none.
+  function scopeQuery(type, ids, wholeRange) {
+    if (!ids.length) return '';
+    const vocab = HUB[type] && HUB[type].kind === 'vocab', a = ids[0], b = ids[ids.length - 1];
+    let q = vocab ? '&from=' + a + '&to=' + b : '&topic=' + encodeURIComponent(a) + (String(b) !== String(a) ? '&to=' + encodeURIComponent(b) : '');
+    const gaps = vocab ? b - a + 1 !== ids.length : ids.length > 1;
+    if (!wholeRange && gaps) q += '&only=' + ids.map(encodeURIComponent).join(',');
+    return q;
+  }
   // The weak-spots link, narrowed to what the student chose on their progress
   // page in this browser: a chapter range for vocab courses, a topic range
   // for content courses. With no choice saved it tests the whole course.
@@ -45,12 +56,11 @@
     try {
       const scope = JSON.parse(localStorage.getItem('classicalia.scope.' + type) || 'null');
       if (scope && Number.isFinite(scope.from) && Number.isFinite(scope.to)) {
-        url += '&from=' + scope.from + '&to=' + scope.to;
+        url += scopeQuery(type, scope.picks || [scope.from, scope.to], !scope.picks);
       }
       const topics = JSON.parse(localStorage.getItem('classicalia.topicRange.' + type) || 'null');
       if (topics && topics.from) {
-        url += '&topic=' + encodeURIComponent(topics.from);
-        if (topics.to && topics.to !== topics.from) url += '&to=' + encodeURIComponent(topics.to);
+        url += scopeQuery(type, topics.picks || [topics.from, topics.to || topics.from], !topics.picks);
       }
     } catch (_e) { /* storage unavailable: whole course */ }
     return url;
@@ -79,9 +89,8 @@
   //   noun:     what a vocab course's groups are called (Chapter / Set)
   //   doNow:    { url, lists } — the Do Now link and the vocab_list(s) whose
   //             get_my_do_now result says whether one is set right now
-  //   practise: the tools offered in the Practise section
-  //   revise:   course index pages whose lesson lists make up the Revise section.
-  //             Each page is read live, so new lessons show up by themselves.
+  //   practise: the course's other tools
+  //   revise:   the course's lesson index pages
   const S = '/version2/subjects/', G = '/version2/tools/grammar/';
   const LATIN_GRAMMAR = [
     { title: 'Noun endings', desc: 'Fill in the noun tables until they’re automatic.', href: G + 'noun-endings.html' },
@@ -175,11 +184,9 @@
     }
   };
   function hubFor(type) { return HUB[type] || null; }
-  // The student dashboard for a course; tab 'revise' or 'practise' opens
-  // that section, anything else the Overview.
-  function hubUrl(type, tab) {
-    return '/version2/tracking/dashboard.html?course=' + encodeURIComponent(type) +
-      (tab === 'revise' || tab === 'practise' ? '#' + tab : '');
+  // The student's progress page for a course.
+  function hubUrl(type) {
+    return '/version2/tracking/dashboard.html?course=' + encodeURIComponent(type);
   }
 
   // The courses a signed-in student studies: what they ticked on their
@@ -238,6 +245,7 @@
     const hub = HUB[type];
     if (!r) return 'The whole course';
     if (hub && hub.kind === 'vocab' && Number.isFinite(r.from) && Number.isFinite(r.to)) {
+      if (r.picks && r.to - r.from + 1 !== r.picks.length) return hub.noun + 's ' + r.picks.slice(0, -1).join(', ') + ' and ' + r.picks[r.picks.length - 1];
       return r.from === r.to ? hub.noun + ' ' + r.from : hub.noun + 's ' + r.from + '–' + r.to;
     }
     return 'Your chosen topics';
@@ -252,7 +260,7 @@
   window.ClassicaliaCourseMap = {
     COURSE_TYPES,
     SUBJECT_VOCAB_LIST,
-    get, isShipped, vocabListFor, labelFor, bodyIdFor, weakSpotsUrlFor, shipped, comingSoon,
+    get, isShipped, vocabListFor, labelFor, bodyIdFor, weakSpotsUrlFor, scopeQuery, shipped, comingSoon,
     hubFor, hubUrl, resolveMyCourses, defaultCourse, loadRanges, rangeLabel, lastLessons
   };
 })();
