@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../shared/google-theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/shared/co-teacher.js"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; }
 html { height: 100%; }
@@ -1511,16 +1512,10 @@ async function addCoTeacher(){
   if(!currCls) return;
   const email=document.getElementById('cs-coteacher-email').value.trim().toLowerCase();
   if(!email){coTeacherMsg('Enter the teacher\'s email address.',true);return;}
-  const {data:teacher,error}=await supabase.from('users').select('id, full_name, email, role').eq('email',email).maybeSingle();
-  if(error){coTeacherMsg('Could not look that email up: '+error.message,true);return;}
-  if(!teacher){coTeacherMsg('No Classicalia account found with that email.',true);return;}
-  if(teacher.role!=='teacher'){coTeacherMsg('That account is not a teacher account.',true);return;}
-  if(teacher.id===currentUser.id){coTeacherMsg('You already own this class.',true);return;}
-  if(classCoTeachers.some(ct=>ct.teacher_id===teacher.id)){coTeacherMsg('They are already a co-teacher of this class.',true);return;}
-  const {error:insErr}=await supabase.from('class_teachers').insert({class_id:currCls.id,teacher_id:teacher.id});
-  if(insErr){coTeacherMsg('Could not add them: '+insErr.message,true);return;}
+  const res=await window.ClassicaliaCoTeacher.add(supabase,currCls.id,email,'class_teachers');
+  if(!res.ok){coTeacherMsg(res.message,true);return;}
   await loadCoTeachers();
-  coTeacherMsg((teacher.full_name||email)+' can now co-teach this class.',false);
+  coTeacherMsg((res.name||email)+' can now co-teach this class.',false);
 }
 
 async function removeCoTeacher(entryId,name){

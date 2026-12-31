@@ -1,10 +1,11 @@
 // Classicalia: the student's progress page (tracking/dashboard.html).
 //
-// One course at a time, in two parts:
+// One course at a time, in three parts:
 //   • "Do this first": the live Do Now or game, unfinished set work, words
 //     that need going over, or something new, in that order
 //   • "What do I know?": pick chapters or topics, see what is known and what
 //     is left to learn, and practise just that
+//   • "Every question" (or word): a coloured square for each one in the course
 // The sidebar (tracking-nav.js) lists the courses; choosing one switches
 // course in place.
 //
@@ -67,6 +68,7 @@
   let tab = 'learn', covered = false;
   let homework = null, otherWork = 0, game = null;
   let drawn = false;
+  let account = {};            // users.tracked_courses and the pupil's classes, read once
 
   const sb = () => window.supabase;
   const rec = it => C.stored.get(it.key);
@@ -150,8 +152,14 @@
   }
   async function load(me) {
     const hub = map.hubFor(me.type) || {}, list = map.vocabListFor(me.type);
+    // Show what they know as soon as it is read; set work follows.
+    const stored = loadStored(me, list).then(() => {
+      if (me !== C || me.ready) return;
+      if (!me.touched) me.picks = savedPicks() || defaultPicks();
+      draw();
+    });
     await Promise.all([
-      loadStored(me, list),
+      stored,
       uid ? HW.loadMine().then(r => { homework = r; }) : null,
       uid && hub.doNow ? loadDoNow(hub.doNow.lists).then(d => { me.doNow = d; }) : null,
       uid ? loadGame() : null,
@@ -159,7 +167,8 @@
       uid ? countOtherWork().then(n => { otherWork = n; }) : null
     ]);
     if (me !== C) return;      // another course was chosen meanwhile
-    if (!C.picks) C.picks = savedPicks() || defaultPicks();
+    if (!C.ready && !C.touched) C.picks = savedPicks() || defaultPicks();
+    C.ready = true;
     draw();
   }
   async function loadStored(me, list) {
@@ -305,14 +314,40 @@
       ${show.length ? `<ul class="words${C.civ ? ' q' : ''}">${show.map(row).join('')}</ul>` : `<p class="note" style="margin-top:14px">${tab === 'learn' ? 'Nothing left to learn here.' : 'None yet. They appear here once you keep getting them right.'}</p>`}`);
   }
 
+  // ── 3. A square for every question or word ──
+  // The same squares, colours and order as the class page shows for one pupil.
+  const MINE = ['Not tried yet', 'You mostly get it wrong', 'You get it right sometimes', 'You know it'];
+  function squaresBox() {
+    const one = C.civ ? 'question' : 'word';
+    const block = g => {
+      const its = C.items.map((it, i) => ({ it, i, l: K.level(rec(it)) })).filter(x => x.it.g === g.id)
+        .sort((x, y) => (x.l || 9) - (y.l || 9));
+      const kn = its.filter(x => x.l === 3).length;
+      return `<div class="sqh"><h3>${esc(g.label)}</h3><span class="note">${its.some(x => x.l) ? `You know ${kn} of ${its.length}` : 'Not started'}</span></div>
+        <div class="sqs">${its.map(x => `<button type="button" class="s${x.l}" data-sq="${x.i}" tabindex="-1" aria-label="${esc(x.it.a)}: ${MINE[x.l]}"></button>`).join('')}</div>`;
+    };
+    return `<div class="head"><h2>Every ${one}</h2><p>One square for each ${one} in the course.</p></div>
+      <div class="sqtop"><div class="sq${C.civ ? ' civ' : ''}" id="ppSq" aria-live="polite"><span class="note">Tap a square to see the ${one} and how you’ve done on it.</span></div>
+      <div class="key">${[3, 2, 1, 0].map(l => `<span><i class="s${l}"></i>${MINE[l]}</span>`).join('')}</div></div>${C.groups.map(block).join('')}`;
+  }
+  function showSquare(b) {
+    const it = C.items[+b.dataset.sq];
+    document.querySelectorAll('.sqs button[tabindex="0"], .sqs .on').forEach(e => { e.classList.remove('on'); e.tabIndex = -1; });
+    b.classList.add('on'); b.tabIndex = 0;
+    $('ppSq').innerHTML = `<b>${esc(it.a)}</b><span>${esc(it.b)}</span><span class="note">${K.describe(rec(it)).replace(K.LEVELS[K.level(rec(it))], MINE[K.level(rec(it))])}</span>`;
+  }
+
   function draw() {
-    const [first, ...rest] = jobs();
+    const [first, ...rest] = C.ready ? jobs() : [];
     const banner = !uid ? `<section class="box head"><div><h3>Sign in to keep track of your learning</h3><p>Right now your answers are only saved in this browser. With a free account they are saved on any device.</p></div><div class="row"><a class="btnlike go" href="/auth/register.html">Create a free account</a><a class="btnlike" href="/auth/login.html">Sign in</a></div></section>`
       : C.offline ? '<section class="box" role="status"><h3>Cloud sync is offline</h3><p>Your progress is being saved in this browser for now. Reload in a minute.</p></section>' : '';
-    $('progressPage').innerHTML = `${banner}<div id="ppJobs"><section class="dark first"><div><p>Do this first</p><h2>${esc(first.t)}</h2><p>${first.d}</p></div><a class="btnlike lamp" href="${esc(first.href)}">${esc(first.b)}</a></section>
+    $('progressPage').innerHTML = `${banner}<div id="ppJobs"><section class="dark first"><div><p>Do this first</p>${first ? `<h2>${esc(first.t)}</h2><p>${first.d}</p></div><a class="btnlike lamp" href="${esc(first.href)}">${esc(first.b)}</a>` : '<h2>One moment</h2><p>Checking what your teacher has set.</p></div>'}</section>
       ${rest.length ? `<div class="then">${rest.map(j => `<div><div><b>${esc(j.t)}</b><p class="note">${j.d}</p></div><a class="btnlike" href="${esc(j.href)}">${esc(j.b)}</a></div>`).join('')}</div>` : ''}
       <div class="goal" id="ppGoal">${goalLine()}</div></div>
-      <section class="box${C.civ ? ' civ' : ''}" id="ppKnow">${knowBox()}</section>`;
+      <section class="box${C.civ ? ' civ' : ''}" id="ppKnow">${knowBox()}</section>
+      <section class="box squares" id="ppSquares">${squaresBox()}</section>`;
+    const sq = document.querySelector('#ppSquares [data-sq]');
+    if (sq) sq.tabIndex = 0;
     drawn = true;
   }
   // Redraw one part and put the keyboard back where it was.
@@ -352,7 +387,8 @@
       <h3>Do this first</h3><p>The big button is the most useful thing to do now: a Do Now or game your teacher has started, then homework, then ${many} you are starting to forget. If there is nothing you have to do, it suggests something new.</p>
       <h3>What counts as knowing it</h3><p>Every answer you give moves your score for that ${one} up or down. When it is high enough that we can be sure you weren’t guessing, the ${one} counts as one you know. Get it wrong later and it can go back to your “To learn” list.</p>
       ${civ ? '' : '<h3>Keeping what you’ve learnt</h3><p>Words you know come back for a quick check after a week or so, then after longer and longer gaps, so they stay in your memory.</p>'}
-      <h3>Getting ready for a test</h3><p>Pick the ${civ ? 'topics' : 'chapters or sets'} it is on. “To learn” shows what you don’t know yet. Cover the ${civ ? 'answers' : 'meanings'} to test yourself, then tap one to check it. “Practise the ones I don’t know” asks only those.</p>`, { label: 'How this page works' });
+      <h3>Getting ready for a test</h3><p>Pick the ${civ ? 'topics' : 'chapters or sets'} it is on. “To learn” shows what you don’t know yet. Cover the ${civ ? 'answers' : 'meanings'} to test yourself, then tap one to check it. “Practise the ones I don’t know” asks only those.</p>
+      <h3>Every ${one}</h3><p>Each square is one ${one}, coloured by how well you know it. Point at a square, or tap it, to see the ${one}, the ${civ ? 'answer' : 'meaning'} and how many times you’ve got it right.</p>`, { label: 'How this page works' });
   }
 
   // ── events ──
@@ -369,12 +405,14 @@
     if (e.target.closest('#helpBtn')) { help(); return; }
     const b = e.target.closest('.tp button'), d = b && b.dataset;
     if (!b) return;
+    if (d.sq) { showSquare(b); return; }
     if (d.course) {
       b.setAttribute('aria-pressed', b.classList.toggle('on'));
       document.querySelector('[data-savecourses]').disabled = !document.querySelector('[data-course][aria-pressed="true"]');
     } else if ('savecourses' in d) saveCourses(b);
     else if (!C || !drawn) return;
     else if (d.tile) {
+      C.touched = true;
       if (!C.picks.delete(d.tile)) C.picks.add(d.tile);
       savePicks();
       redraw('ppKnow', knowBox(), `[data-tile="${CSS.escape(d.tile)}"]`);
@@ -385,6 +423,17 @@
       if (see) b.removeAttribute('aria-label'); else b.setAttribute('aria-label', 'Show it again');
     } else if (d.goal === 'clear') saveGoal(null);
     else if (d.goal) { C.goal.editing = d.goal === 'edit'; redraw('ppGoal', goalLine(), d.goal === 'edit' ? '#goalInput' : '[data-goal]'); }
+  });
+  document.addEventListener('mouseover', e => {
+    const b = e.target.closest('#ppSquares [data-sq]');
+    if (b && matchMedia('(hover:hover)').matches) showSquare(b);
+  });
+  document.addEventListener('keydown', e => {
+    const b = e.target.closest && e.target.closest('#ppSquares [data-sq]');
+    if (!b || !/^Arrow/.test(e.key)) return;
+    e.preventDefault();
+    const next = K.nextSquare(b, e.key);
+    if (next) { showSquare(next); next.focus(); }
   });
   document.addEventListener('submit', e => {
     if (!e.target.closest('[data-goalform]')) return;
@@ -407,40 +456,37 @@
   window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
 
   // ── start ──
+  // Asked for separately, and all at once, so that a column this database
+  // doesn't have yet only loses its own answer.
   async function loadAccount() {
-    try {
-      const { data, error } = await sb().from('users').select('course_ranges').eq('id', uid).maybeSingle();
-      if (!error) accountRanges = (data && data.course_ranges) || {};
-    } catch (_e) { /* column missing: this browser only */ }
-    try {
-      // A pupil's own setting (older accounts) counts for GCSE Latin.
-      const { data: me } = await sb().from('users').select('grammar_chapter').eq('id', uid).maybeSingle();
-      if (me && me.grammar_chapter) reached['latin-gcse'] = me.grammar_chapter;
-      const { data } = await sb().from('v2_class_members').select('v2_classes(type, grammar_chapter)').eq('student_id', uid);
-      (data || []).forEach(({ v2_classes: c }) => { if (c && c.type && c.grammar_chapter > (reached[c.type] || 0)) reached[c.type] = c.grammar_chapter; });
-    } catch (_e) { /* no class setting */ }
+    const mine = col => sb().from('users').select(col).eq('id', uid).maybeSingle();
+    const read = q => q.then(r => r, error => ({ data: null, error }));
+    const [ranges, chapter, tracked, classes] = await Promise.all([
+      read(mine('course_ranges')), read(mine('grammar_chapter')), read(mine('tracked_courses')),
+      read(sb().from('v2_class_members').select('v2_classes(type, grammar_chapter)').eq('student_id', uid))
+    ]);
+    if (!ranges.error) accountRanges = (ranges.data && ranges.data.course_ranges) || {};
+    // A pupil's own setting (older accounts) counts for GCSE Latin.
+    if (chapter.data && chapter.data.grammar_chapter) reached['latin-gcse'] = chapter.data.grammar_chapter;
+    const mineIn = (classes.data || []).map(r => r.v2_classes).filter(c => c && c.type);
+    mineIn.forEach(c => { if (c.grammar_chapter > (reached[c.type] || 0)) reached[c.type] = c.grammar_chapter; });
+    account = { error: tracked.error, tracked: (tracked.data && tracked.data.tracked_courses) || [], classes: mineIn.map(c => c.type) };
   }
   // The courses to offer: signed out, GCSE Latin; signed in, the ones ticked on
   // the profile plus those of the pupil's classes.
-  async function myCourses() {
+  function myCourses() {
     if (!uid) return ['latin-gcse'];
-    const types = new Set();
-    const { data, error } = await sb().from('users').select('tracked_courses').eq('id', uid).maybeSingle();
-    if (!error) ((data && data.tracked_courses) || []).forEach(t => types.add(t));
-    try {
-      const { data: rows } = await sb().from('v2_class_members').select('v2_classes(type)').eq('student_id', uid);
-      (rows || []).forEach(r => { if (r.v2_classes && r.v2_classes.type) types.add(r.v2_classes.type); });
-    } catch (_e) { /* not in a class */ }
-    if (error && !types.size) types.add('latin-gcse');   // the setting isn't there yet
+    const types = new Set([...account.tracked, ...account.classes]);
+    if (account.error && !types.size) types.add('latin-gcse');   // the setting isn't there yet
     return Array.from(types);
   }
   async function init() {
     // Find out who is signed in before anything else: supabase-js reports a
     // restored session as a sign-in, which would otherwise look like a change
     // of user below and reload the page for ever.
-    try { const { data } = await sb().auth.getUser(); uid = data && data.user ? data.user.id : null; } catch (_e) { uid = null; }
+    try { const { data } = await sb().auth.getSession(); uid = data && data.session ? data.session.user.id : null; } catch (_e) { uid = null; }
     if (uid) await loadAccount();
-    const mine = await myCourses(), asked = new URLSearchParams(location.search).get('course');
+    const mine = myCourses(), asked = new URLSearchParams(location.search).get('course');
     if (!mine.length) pickCourses();
     else await setCourse(mine.includes(asked) || (!uid && map.isShipped(asked)) ? asked : map.defaultCourse(mine));
     if (sb().auth.onAuthStateChange) sb().auth.onAuthStateChange((_event, s) => {

@@ -182,9 +182,12 @@
     return restrict(items, k => k, a);
   }
 
+  const openList = list => window.ClassicaliaBKT.open({ vocabList: list });
+
   // Live progress against the target. Prep homework reads the bar saved on the
   // student's latest attempt; the others read their own BKT state.
-  async function progress(a) {
+  // `open` lets loadMine share one read of each list between assignments.
+  async function progress(a, open) {
     await ensureData(a.vocab_list);
     const items = scopeItems(a);
     if (a.target_kind === 'prep') {
@@ -199,7 +202,7 @@
     }
     if (!items.length) return { pct: 0, total: 0, met: 0, done: false, label: '0/0' };
     let stored = new Map();
-    try { const store = await window.ClassicaliaBKT.open({ vocabList: a.vocab_list }); stored = await store.loadAll(); } catch (_) {}
+    try { const store = await (open || openList)(a.vocab_list); stored = await store.loadAll(); } catch (_) {}
     let met = 0;
     for (const it of items) {
       const st = stored.get(it);
@@ -226,7 +229,9 @@
       const { data, error } = await window.supabase.from('v2_assignments').select('*').in('class_id', ids);
       if (error || !data) return [];
       data.sort((x, y) => (x.due_date || '9999') < (y.due_date || '9999') ? -1 : 1);
-      const progs = await Promise.all(data.map(progress));
+      const lists = new Map();
+      const once = list => { if (!lists.has(list)) lists.set(list, openList(list)); return lists.get(list); };
+      const progs = await Promise.all(data.map(a => progress(a, once)));
       return data.map((a, i) => ({ a, p: progs[i] }));
     } catch (_e) { return []; }
   }

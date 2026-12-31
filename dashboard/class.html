@@ -10,6 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../shared/google-theme.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="/shared/co-teacher.js"></script>
     <style>
         /* Page-specific styles */
         .top-bar { gap: 0.75rem; flex-wrap: wrap; }
@@ -1899,61 +1900,15 @@
                 return;
             }
 
-            // Find the teacher by email
-            const { data: teacherData, error: teacherError } = await supabase
-                .from('users')
-                .select('id, full_name, email, role')
-                .eq('email', email)
-                .single();
-
-            if (teacherError || !teacherData) {
+            const res = await window.ClassicaliaCoTeacher.add(supabase, currentClass.id, email, 'class_teachers');
+            if (!res.ok) {
                 messageEl.className = 'message error';
-                messageEl.textContent = 'No user found with this email address.';
-                return;
-            }
-
-            if (teacherData.role !== 'teacher') {
-                messageEl.className = 'message error';
-                messageEl.textContent = 'This user is not a teacher account.';
-                return;
-            }
-
-            if (teacherData.id === currentUser.id) {
-                messageEl.className = 'message error';
-                messageEl.textContent = 'You cannot add yourself as a co-teacher.';
-                return;
-            }
-
-            if (teacherData.id === currentClass.teacher_id) {
-                messageEl.className = 'message error';
-                messageEl.textContent = 'This user is already the class owner.';
-                return;
-            }
-
-            // Check if already a co-teacher
-            const existingCoTeacher = classCoTeachers.find(ct => ct.teacher_id === teacherData.id);
-            if (existingCoTeacher) {
-                messageEl.className = 'message error';
-                messageEl.textContent = 'This teacher is already a co-teacher for this class.';
-                return;
-            }
-
-            // Add co-teacher
-            const { error: insertError } = await supabase
-                .from('class_teachers')
-                .insert({
-                    class_id: currentClass.id,
-                    teacher_id: teacherData.id
-                });
-
-            if (insertError) {
-                messageEl.className = 'message error';
-                messageEl.textContent = 'Error adding co-teacher: ' + (insertError.message || 'Unknown error');
+                messageEl.textContent = res.message;
                 return;
             }
 
             messageEl.className = 'message success';
-            messageEl.textContent = `${teacherData.full_name || email} has been added as a co-teacher!`;
+            messageEl.textContent = `${res.name || email} has been added as a co-teacher!`;
 
             // Refresh the co-teachers list
             await loadCoTeachers();
