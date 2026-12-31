@@ -203,6 +203,8 @@
         background:#0E1E3F;color:#fff;padding:9px 14px;border-radius:10px;
         box-shadow:0 8px 24px rgba(14,30,63,.28);}
       #pe-toast.show{display:block;}
+      /* clear of the floating Save button, which it used to cover */
+      #pe-ctrl.pe-floating ~ #pe-toast{bottom:74px;}
       #pe-toast.err{background:#b91c1c;} #pe-toast.ok{background:#16a34a;}
       [data-pe-editable]{outline:1.5px dashed rgba(26,111,255,.45);outline-offset:2px;border-radius:3px;
         transition:outline-color .1s;cursor:text;}

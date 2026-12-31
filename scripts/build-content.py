@@ -326,6 +326,20 @@ NIGHT_GODS = ['Zeus', 'Hera', 'Poseidon', 'Demeter', 'Athena', 'Apollo', 'Artemi
 # Set-text contents, reading and exam pages: goes after every other stylesheet.
 NIGHT_SETTEXT = '<link rel="stylesheet" href="/version2/assets/night/settext.css">\n'
 
+# Exam-style questions with marked answers. scripts/exam-questions/<topic>.html holds
+# one box per section; each replaces that section's plain "Exam focus" box.
+def exam_questions(topic, out):
+    src = open(os.path.join(ROOT, 'scripts/exam-questions', topic + '.html'), encoding='utf-8').read()
+    parts = re.split(r'<!-- =+ section id="([^"]+)" =+ -->\n', src)
+    for sid, box in zip(parts[1::2], parts[2::2]):
+        start = out.index('<section id="%s">' % sid)
+        end = out.index('</section>', start)
+        sec = out[start:end]
+        s, inner, e = find_el(sec, r'<div class="explain-block">')
+        out = out[:start] + sec[:s] + box.strip() + sec[e:] + out[end:]
+    night = '<link rel="stylesheet" href="/version2/assets/night/night.css">\n'
+    return out.replace(night, night + night.replace('night.css', 'exam.css'), 1)
+
 def night_look(rel, out):
     if rel not in NIGHT_PAGES | HOMERIC_PAGES: return out
     ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
@@ -333,6 +347,7 @@ def night_look(rel, out):
     out = out.replace(ui, ui + css % 'night' + (css % 'homeric-world' if rel in HOMERIC_PAGES else ''), 1)
     if '/1-2-mycenae/' in rel: out = re.sub(r'[ \t]*<li><br></li>\n', '', out)   # an empty bullet in the source
     if '/the-gods/' not in rel: return out
+    out = exam_questions('the-gods', out)
     start = out.index('<section id="gr-gods">')
     end = out.index('</section>', start)
     sec = out[start:end]

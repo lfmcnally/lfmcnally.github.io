@@ -4,6 +4,7 @@
 //  * "On this page" follows the section you are reading
 //  * a lesson page notes itself as the last one opened for its course, and
 //    the course page offers it back under "Carry on"
+//  * the flashcard keys leave the page alone while you type or open a question
 // No dependencies; everything degrades to plain links.
 (function () {
   'use strict';
@@ -13,6 +14,14 @@
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { return {}; } }
   function save(all) { try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (_) {} }
   function text(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
+
+  // The flashcards listen on the document for space, F and the arrow keys. Keep
+  // those keys to themselves inside editable text, and space on a question.
+  document.body.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (!t.closest || [' ', 'f', 'F', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) < 0) return;
+    if (t.closest('input, textarea, select, [contenteditable="true"]') || (e.key === ' ' && t.closest('summary'))) e.stopPropagation();
+  });
 
   // sidebar on phones
   var toggle = document.querySelector('[data-docnav-toggle]');
