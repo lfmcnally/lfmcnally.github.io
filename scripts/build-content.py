@@ -819,10 +819,14 @@ def build_subjects():
 # ───────────────────────── tools page ─────────────────────────
 TOOL_GROUPS = [
     ('For the classroom', 'print-ready sheets and a projector view', [
-        ('Do Now builder', 'type your questions, choose the layout and print a starter sheet for any subject; save sets to reuse', '/version2/tools/do-now.html'),
+        ('Downloadables', 'posters to print and put up in your classroom, including the Twelve Olympians, famous Greeks and famous Romans', '/version2/tools/downloads.html'),
+        ('Do Now builder', 'type your questions, choose the layout and print a starter sheet for any subject, or download it as Word; save sets to reuse', '/version2/tools/do-now.html'),
+        ('Mini whiteboard quiz', 'paste a list of questions and run them on the board one at a time: timer, boards up, reveal, and bring back the ones they missed', '/version2/tools/whiteboard-quiz.html'),
         ('Exam paper builder', 'numbered questions, lettered parts and marks in the margin, with a cover page if you want one', '/version2/tools/exam-builder.html'),
+        ('Lesson plan builder', 'objectives, timed stages and adaptive teaching on one page, printed or downloaded as Word; save plans to reuse', '/version2/tools/lesson-plan.html'),
         ('Visualiser', 'turn a webcam or document camera into a class visualiser: freeze, zoom, draw and snapshot', '/version2/tools/visualiser.html'),
-        ('Look, cover, write, check', 'type a vocabulary list and print a fold-over worksheet', '/version2/tools/cover-write-check.html'),
+        ('Slides and visualiser', 'your presentation and a live visualiser or whiteboard side by side, full screen, with a pen for both', '/version2/tools/present.html'),
+        ('Look, cover, write, check', 'type a vocabulary list and print a fold-over worksheet, or download it as Word', '/version2/tools/cover-write-check.html'),
     ]),
     ('Practise', 'testers that remember what you find hard', [
         ('Latin vocabulary tester', 'every defined word for KS3, GCSE and A-level', '/version2/tools/vocab/latinvocabtester.html'),
@@ -868,7 +872,10 @@ def build_tools():
     </div>
   </div>
 </main>''' % ('\n'.join(left), '\n'.join(rail))
-    write('version2/tools/index.html', page('Tools — Classicalia', 'Free classroom and study tools for Latin, Greek and Classical Civilisation.', '/version2/tools/', 'tools', body))
+    out = page('Tools — Classicalia', 'Free classroom and study tools for Latin, Greek and Classical Civilisation.', '/version2/tools/', 'tools', body)
+    ui = '<link rel="stylesheet" href="/version2/assets/css/ui.css">\n'
+    out = out.replace(ui, ui + ''.join('<link rel="stylesheet" href="/version2/assets/night/%s.css">\n' % c for c in ('subjects', 'tools')), 1)
+    write('version2/tools/index.html', out)
     print('tools: 1 page')
 
 # ───────────────────────── set texts ─────────────────────────
