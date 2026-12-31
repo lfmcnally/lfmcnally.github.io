@@ -1,107 +1,187 @@
-// Classicalia — student dashboard sections (tracking/dashboard.html).
+// Classicalia: the student's progress page (tracking/dashboard.html).
 //
-// The dashboard shows one course at a time, all on one page. This script
-// draws everything around the progress views that dashboard.html already
-// renders:
-//   • the course header and the "on this page" links
-//   • Today: the live Do Now and the course's set work (beside the weekly goal)
-//   • Revise: the course's lessons, read live from its index pages
-//   • Practise: the course's other tools
-// #revise and #practise in the address scroll to those sections. Clicking
-// another course in the sidebar switches course in place.
+// One course at a time, in two parts:
+//   • "Do this first": the live Do Now or game, unfinished set work, words
+//     that need going over, or something new, in that order
+//   • "What do I know?": pick chapters or topics, see what is known and what
+//     is left to learn, and practise just that
+// The sidebar (tracking-nav.js) lists the courses; choosing one switches
+// course in place.
 //
-// dashboard.html calls ClassicaliaCourseDash.setCourse(type) whenever the
-// course it shows changes. Needs course-map.js, homework.js and Supabase.
+// What counts as "knows" comes from tracking-know.js, shared with the class
+// page. Needs the vocab and quiz data files, bkt-store.js, homework.js and
+// course-map.js.
 (function () {
   'use strict';
-  const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const K = window.ClassicaliaKnow, map = window.ClassicaliaCourseMap, HW = window.ClassicaliaHomework;
+  const $ = id => document.getElementById(id);
+  const esc = K.esc;
 
-  let course = null, hub = null, userId = undefined;
-  const todayCache = {};     // course type → { doNow, homework }
-  const reviseCache = {};    // course type → [{ src, groups }]
-  const openTopics = new Set();
-  let reviseQuery = '';
-  let otherWork = null;      // weekly tests + assessments (not tied to a course)
+  // ── what each course is made of ──
+  // Vocab files declare top-level consts, which other scripts can read by
+  // name but not through window, hence the typeof guards.
+  const VOCAB = {
+    'latin-gcse':   { get: () => typeof VOCAB_LATIN_GCSE !== 'undefined' && VOCAB_LATIN_GCSE, field: 'latin' },
+    'latin-alevel': { get: () => typeof VOCAB_LATIN_ALEVEL !== 'undefined' && VOCAB_LATIN_ALEVEL, field: 'latin' },
+    'latin-prep':   { get: () => typeof VOCAB_SUBURANI !== 'undefined' && VOCAB_SUBURANI, field: 'latin' },
+    'greek-gcse':   { get: () => typeof VOCAB_GREEK_GCSE !== 'undefined' && VOCAB_GREEK_GCSE, field: 'greek' },
+    'greek-alevel': { get: () => typeof VOCAB_GREEK_ALEVEL !== 'undefined' && VOCAB_GREEK_ALEVEL, field: 'greek' }
+  };
+  const TOPICS = {
+    'civ-gcse':    () => window.CivQuiz && window.CivQuiz.topics,
+    'civ-homeric': () => window.HomericQuiz && window.HomericQuiz.topics,
+    'civ-alevel':  () => window.OdysseyQuiz && window.OdysseyQuiz.topics
+  };
+  const isCiv = type => type in TOPICS;
 
-  const map = () => window.ClassicaliaCourseMap;
-  const sb = () => window.supabase;
-
-  // Old links used #revise / #practise; the sections are now on the page.
-  function scrollToHash() {
-    const h = location.hash.replace('#', '');
-    const el = h === 'revise' || h === 'practise' ? $('cd-' + h) : null;
-    if (el && !el.classList.contains('hidden')) el.scrollIntoView({ block: 'start' });
-  }
-
-  async function me() {
-    if (userId !== undefined) return userId;
-    try { const { data } = await sb().auth.getUser(); userId = data && data.user ? data.user.id : null; }
-    catch (_e) { userId = null; }
-    return userId;
-  }
-
-  // ── course + section switching ──
-  function setCourse(type) {
-    if (!map() || !type) return;
-    const changed = type !== course;
-    course = type;
-    hub = map().hubFor(type) || { practise: [], revise: [] };
-    if (changed) reviseQuery = '';
-    renderHead();
-    renderPractise();
-    renderRevise();
-    if (window.TrackingNav && window.TrackingNav.setActiveCourse) window.TrackingNav.setActiveCourse(type);
-    loadToday();
-  }
-
-  function renderHead() {
-    const head = $('cdHead');
-    if (!head) return;
-    head.classList.remove('hidden');
-    $('cdEyebrow').textContent = hub.spec || '';
-    $('cdTitle').textContent = map().labelFor(course);
-    const subj = $('cdSubject');
-    if (hub.subject) { subj.href = hub.subject; subj.classList.remove('hidden'); } else subj.classList.add('hidden');
-    $('cdJump').classList.remove('hidden');
-  }
-
-  // Hide "on this page" links to sections this course doesn't have.
-  function syncJump() {
-    document.querySelectorAll('#cdJump [data-cd-jump]').forEach(a => {
-      a.classList.toggle('hidden', $('cd-' + a.dataset.cdJump).classList.contains('hidden'));
-    });
-  }
-
-  // ── Today: Do Now + set work ──
-  async function loadToday() {
-    if (!$('cdToday')) return;
-    const uid = await me();
-    if (!uid) { $('cdDoNow').classList.add('hidden'); $('cdWork').classList.add('hidden'); return; }
-    const type = course;
-    if (!todayCache[type]) {
-      renderToday(null);
-      const vocabList = map().vocabListFor(type);
-      const HW = window.ClassicaliaHomework;
-      const [doNow, homework] = await Promise.all([
-        hub.doNow ? loadDoNow(hub.doNow.lists) : Promise.resolve(null),
-        HW ? HW.loadMine().then(rows => rows.filter(r => r.a.vocab_list === vocabList)).catch(() => []) : Promise.resolve([])
-      ]);
-      todayCache[type] = { doNow, homework };
-      if (otherWork === null) otherWork = await countOtherWork(uid);
+  // A course as chapters (or topics) of items: { key, a: word or question,
+  // b: meaning or answer, g: chapter id, explain }. Headwords that appear in
+  // more than one chapter count once, in the earliest, as in the testers.
+  function courseOf(type) {
+    const groups = [], items = [];
+    if (isCiv(type)) {
+      for (const t of TOPICS[type]() || []) {
+        const g = String(t.id);
+        groups.push({ id: g, label: g + ' ' + t.title });
+        (t.questions || []).forEach(q => items.push({ key: q.id, a: q.q, b: q.answers[0], g }));
+        // The Odyssey's longer questions have a model answer instead of options.
+        (t.explain || []).forEach(q => items.push({ key: q.id, a: q.q, b: q.model, g, explain: true }));
+      }
+    } else if (VOCAB[type]) {
+      const { get, field } = VOCAB[type], noun = map.hubFor(type).noun, seen = new Set(), ids = new Set();
+      for (const e of get() || []) {
+        if (!(e.chapter > 0) || seen.has(e[field])) continue;
+        seen.add(e[field]); ids.add(e.chapter);
+        items.push({ key: e[field], a: e[field], b: e.english, g: String(e.chapter) });
+      }
+      Array.from(ids).sort((a, b) => a - b).forEach(n => groups.push({ id: String(n), label: noun + ' ' + n }));
     }
-    if (type === course) renderToday(todayCache[type]);
+    return { groups, items };
   }
 
+  // ── state ──
+  let uid = null;              // the signed-in user, or null
+  let reached = {};            // course type → where the pupil's class has got to
+  let accountRanges = null;    // users.course_ranges; null = can't be read or saved
+  let C = null;                // the course on screen; see setCourse
+  let tab = 'learn', covered = false;
+  let homework = null, otherWork = 0, game = null;
+  let drawn = false;
+
+  const sb = () => window.supabase;
+  const rec = it => C.stored.get(it.key);
+  const knowsIt = it => K.knows(rec(it));
+  const inGroups = ids => C.items.filter(it => ids.has(it.g));
+  const labelOf = id => (C.groups.find(g => g.id === id) || { label: id }).label;
+  const noun = n => C.civ ? (n === 1 ? 'question' : 'questions') : (n === 1 ? 'word' : 'words');
+  // About 8 seconds an answer, plus a third again for ones that come back:
+  // the same sum the class page uses for homework.
+  const minutes = answers => { const m = Math.max(1, Math.round(answers * 8 * 1.33 / 60)); return `about ${m} minute${m === 1 ? '' : 's'}`; };
+
+  // ── the tester, narrowed ──
+  function testerUrl(ids, opts) {
+    const o = opts || {}, base = map.get(C.type).weakSpotsUrl;
+    const order = C.groups.map(g => g.id).filter(id => ids.has(id));
+    return base + map.scopeQuery(C.type, order) + (o.unknown ? '&unknown=1' : '') + (o.due ? '&due=1' : '') + (o.ask ? '&ask=' + o.ask : '');
+  }
+
+  // ── remembered picks ──
+  // Saved in this browser and on the pupil's account, as { from, to, picks }.
+  // from/to keep older links and the profile page working.
+  const storeKey = type => (isCiv(type) ? 'classicalia.topicRange.' : 'classicalia.scope.') + type;
+  function savedPicks() {
+    const ids = C.groups.map(g => g.id);
+    let r = accountRanges && accountRanges[C.type];
+    if (!r) {
+      try { r = JSON.parse(localStorage.getItem(storeKey(C.type)) || 'null'); } catch (_e) { r = null; }
+      // Other pages fill this in with "everything up to where the class has
+      // reached" when nothing has been chosen, so that isn't a choice.
+      if (r && !r.picks && uid) r = null;
+    }
+    if (!r) return null;
+    if (Array.isArray(r.picks)) { const p = r.picks.map(String).filter(x => ids.includes(x)); return p.length ? new Set(p) : null; }
+    const a = ids.indexOf(String(r.from)), b = ids.indexOf(String(r.to));
+    return a >= 0 && b >= a ? new Set(ids.slice(a, b + 1)) : null;
+  }
+  // With nothing chosen: what the current homework is on, else where the class
+  // has reached, else the first chapter.
+  function defaultPicks() {
+    const ids = C.groups.map(g => g.id), first = todo().find(x => !x.old);
+    if (first) {
+      const a = first.a, set = a.scope_kind === 'topic' ? [String(a.topic_id)] : ids.filter(id => +id >= a.chapter_from && +id <= a.chapter_to);
+      const ok = set.filter(id => ids.includes(id));
+      if (ok.length) return new Set(ok);
+    }
+    return new Set([reachedGroup() || ids[0]].filter(Boolean));
+  }
+  function reachedGroup() {
+    const n = reached[C.type], ids = C.groups.map(g => g.id);
+    if (!(n > 0) || !ids.length) return null;
+    return C.civ ? ids[Math.min(n, ids.length) - 1] : ids.filter(id => +id <= n).pop() || null;
+  }
+  function savePicks() {
+    const ids = C.groups.map(g => g.id).filter(id => C.picks.has(id));
+    if (!ids.length) return;
+    const val = id => C.civ ? id : +id;
+    const r = { from: val(ids[0]), to: val(ids[ids.length - 1]), picks: ids.map(val) };
+    try { localStorage.setItem(storeKey(C.type), JSON.stringify(r)); } catch (_e) { /* private window: not remembered */ }
+    if (accountRanges && uid) {
+      accountRanges[C.type] = r;
+      sb().from('users').update({ course_ranges: accountRanges }).eq('id', uid).then(() => {}, () => {});
+    }
+  }
+
+  // ── loading ──
+  async function setCourse(type) {
+    const known = map.get(type);
+    const me = C = Object.assign({ type, civ: isCiv(type), label: map.labelFor(type), stored: new Map(), offline: false, doNow: null, goal: null, picks: null }, courseOf(type));
+    drawn = false; tab = 'learn'; covered = false;
+    $('topbarTitle').innerHTML = `<b>${esc(C.label)}</b>`;
+    const hub = map.hubFor(type) || {}, link = $('cdSubject');
+    link.hidden = !hub.subject;
+    if (hub.subject) link.href = hub.subject;
+    if (window.TrackingNav && window.TrackingNav.setActiveCourse) window.TrackingNav.setActiveCourse(type);
+    if (!known || !known.bodyId || !C.items.length) {
+      $('progressPage').innerHTML = `<section class="box message"><h2>${esc(C.label)}</h2><p>There is nothing to track for this course yet.</p></section>`;
+      return;
+    }
+    $('progressPage').innerHTML = '<section class="box message"><p>Loading your progress…</p></section>';
+    await load(me);
+  }
+  async function load(me) {
+    const hub = map.hubFor(me.type) || {}, list = map.vocabListFor(me.type);
+    await Promise.all([
+      loadStored(me, list),
+      uid ? HW.loadMine().then(r => { homework = r; }) : null,
+      uid && hub.doNow ? loadDoNow(hub.doNow.lists).then(d => { me.doNow = d; }) : null,
+      uid ? loadGame() : null,
+      uid ? loadGoal(me, list) : null,
+      uid ? countOtherWork().then(n => { otherWork = n; }) : null
+    ]);
+    if (me !== C) return;      // another course was chosen meanwhile
+    if (!C.picks) C.picks = savedPicks() || defaultPicks();
+    draw();
+  }
+  async function loadStored(me, list) {
+    if (!window.ClassicaliaBKT) { me.offline = !!uid; return; }
+    try {
+      const store = await window.ClassicaliaBKT.open({ vocabList: list });
+      me.offline = !!uid && store.mode !== 'cloud';
+      me.stored = await store.loadAll();
+    } catch (_e) { me.offline = !!uid; }
+  }
   async function loadDoNow(lists) {
-    const found = await Promise.all(lists.map(async list => {
-      try { const { data } = await sb().rpc('get_my_do_now', { p_vocab_list: list }); return data && data.ok ? data : null; }
+    const found = await Promise.all(lists.map(async l => {
+      try { const { data } = await sb().rpc('get_my_do_now', { p_vocab_list: l }); return data && data.ok ? data : null; }
       catch (_e) { return null; }
     }));
-    return found.filter(Boolean).sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0] || false;
+    return found.filter(Boolean).sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0] || null;
   }
-
-  async function countOtherWork(uid) {
+  async function loadGame() {
+    try { const { data } = await sb().rpc('get_my_do_now_game'); game = data && data.ok ? data : null; } catch (_e) { game = null; }
+  }
+  // Open weekly tests and assessments. They aren't tied to a course.
+  async function countOtherWork() {
     try {
       const [wt, cls, asg] = await Promise.all([
         sb().from('weekly_tests').select('id').eq('status', 'open'),
@@ -112,281 +192,260 @@
       return (wt.data || []).length + (asg.data || []).filter(a => mine.has(a.class_id)).length;
     } catch (_e) { return 0; }
   }
+  // Questions answered since Monday, against the pupil's own goal and the
+  // highest set by their classes for this course.
+  async function loadGoal(me, list) {
+    const monday = new Date();
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+    try {
+      const [mine, classes, sessions] = await Promise.all([
+        sb().from('users').select('weekly_goal').eq('id', uid).maybeSingle(),
+        sb().from('v2_class_members').select('v2_classes(type, weekly_goal)').eq('student_id', uid),
+        sb().from('vocab_sessions').select('answered, started_at').eq('student_id', uid).eq('vocab_list', list).gte('started_at', monday.toISOString())
+      ]);
+      if (mine.error) return;   // the column isn't there yet
+      const goals = (classes.data || []).map(r => r.v2_classes).filter(c => c && c.type === me.type && c.weekly_goal != null).map(c => c.weekly_goal);
+      me.goal = {
+        mine: mine.data && mine.data.weekly_goal != null ? mine.data.weekly_goal : null,
+        cls: goals.length ? Math.max(...goals) : null,
+        done: (sessions.data || []).reduce((n, s) => n + (s.answered | 0), 0)
+      };
+    } catch (_e) { /* leave the line out */ }
+  }
 
-  function renderToday(data) {
-    const doBox = $('cdDoNow'), workBox = $('cdWork');
-    doBox.classList.toggle('hidden', !hub.doNow);
-    doBox.classList.toggle('live', !!(data && data.doNow));
-    if (hub.doNow) {
-      if (!data) doBox.innerHTML = '<div class="cd-kicker">Today’s Do Now</div><h2>Checking…</h2>';
-      else if (data.doNow) {
-        const d = data.doNow;
-        doBox.innerHTML = `<div class="cd-kicker">Today’s Do Now</div>
-          <h2>Ready to start</h2>
-          <p>Set by your teacher${d.class_name ? ' for ' + esc(d.class_name) : ''}${d.topic_id ? ' · ' + esc(d.topic_id) : ''}.</p>
-          <div class="cd-actions"><a class="cd-btn" href="${esc(hub.doNow.url)}">Start Do Now &rarr;</a></div>`;
-      } else {
-        doBox.innerHTML = `<div class="cd-kicker">Today’s Do Now</div>
-          <h2>Nothing set yet</h2>
-          <p>When your teacher starts one in class, it appears here.</p>
-          <div class="cd-actions"><button type="button" class="cd-btn ghost" data-cd-recheck>Check again</button></div>`;
-      }
+  // ── 1. Do this first ──
+  // This course's unfinished homework, soonest due first. `old` marks work
+  // more than a week late, which is gathered into one row.
+  function todo() {
+    const list = map.vocabListFor(C.type), weekAgo = K.isoDay(K.daysFromNow(-7));
+    return (homework || []).filter(x => !x.p.done && x.a.vocab_list === list && HW.practiseHref(x.a) !== '#')
+      .map(x => ({ a: x.a, p: x.p, old: !!x.a.due_date && x.a.due_date < weekAgo }));
+  }
+  function homeworkJob({ a, p }) {
+    const prep = a.target_kind === 'prep', n = p.total;
+    const left = prep ? n * (a.reps || 5) * (100 - p.pct) / 100 : Math.max(1, Math.ceil(n * a.target_pct / 100) - p.met);
+    const today = K.isoDay(new Date()), d = a.due_date;
+    const when = !d ? '' : d < today ? `<span class="late">It was due on ${K.niceDay(new Date(d + 'T12:00:00'))}.</span>`
+      : d === today ? 'Due today.' : `Due ${K.niceDay(new Date(d + 'T12:00:00'))}.`;
+    const title = HW.titleOf(a), picked = (a.item_keys || []).length;
+    let name = title;
+    if (!(a.title && String(a.title).trim())) {   // no need to name the course again here
+      name = a.scope_kind === 'topic' ? labelOf(String(a.topic_id)) : title.split(' · ')[1] || title;
+      if (picked) name += `, ${picked} ${noun(picked)}`;
     }
-    let work;
-    if (!data) work = '<p>Loading…</p>';
-    else if (!data.homework.length) work = '<h2>All done</h2><p>Nothing set for this course right now.</p>';
-    else {
-      const HW = window.ClassicaliaHomework;
-      const rows = data.homework.slice().sort((x, y) => (x.p.done === y.p.done ? 0 : x.p.done ? 1 : -1));
-      work = '<div class="cd-work">' + rows.map(({ a, p }) => {
-        const d = HW.dueInfo(a);
-        return `<a class="cd-work-row" href="${esc(HW.practiseHref(a))}">
-          <span class="cd-work-main"><span class="cd-work-title">${esc(HW.titleOf(a))}</span>
-            <span class="cd-work-meta">${esc(HW.targetText(a))} · ${esc(p.label)}</span>
-            <span class="cd-bar"><span style="width:${Math.min(100, p.pct)}%;${p.done ? 'background:#059669' : ''}"></span></span></span>
-          <span class="cd-pill ${p.done ? 'done' : (d.cls ? 'soon' : '')}">${p.done ? 'Done' : esc(d.text)}</span></a>`;
-      }).join('') + '</div>';
+    return { t: 'Homework: ' + name, d: `${p.pct > 0 ? `You are ${p.pct}% of the way there, with ${minutes(left)} to go.` : `${n} ${noun(n)}, ${minutes(left)}.`} ${when}`,
+      b: p.pct > 0 ? 'Carry on' : 'Start', href: HW.practiseHref(a) };
+  }
+  function jobs() {
+    const hub = map.hubFor(C.type) || {}, out = [], work = todo();
+    if (game) out.push({ t: 'Play the live game', d: `Your teacher has started a game${game.class_name ? ' for ' + esc(game.class_name) : ''}.`, b: 'Play', href: '/version2/tools/game/gold-rush.html' });
+    if (C.doNow) {
+      const on = C.doNow.topic_id ? C.groups.find(g => g.id === String(C.doNow.topic_id)) : null;
+      out.push({ t: 'Today’s Do Now', d: `Your teacher has started one${on ? ' on ' + esc(on.label) : C.doNow.class_name ? ' for ' + esc(C.doNow.class_name) : ''}.`, b: 'Start the Do Now', href: hub.doNow.url });
     }
-    const other = otherWork ? `<div class="cd-note">Plus ${otherWork} weekly test${otherWork === 1 ? '' : 's'} or assessment${otherWork === 1 ? '' : 's'}. <a href="/version2/tracking/todo.html">See all</a></div>` : '';
-    workBox.classList.remove('hidden');
-    workBox.innerHTML = `<div class="cd-kicker">Set work <a href="/version2/tracking/todo.html">All set work</a></div>${work}${other}`;
+    work.filter(x => !x.old).forEach(x => out.push(homeworkJob(x)));
+    const fade = C.items.filter(it => K.faded(rec(it)));
+    if (fade.length) out.push({ t: 'Keep what you’ve learnt', d: `${fade.length} ${noun(fade.length)} you knew but haven’t practised for a while, ${minutes(fade.length)}.`, b: 'Go over them', href: testerUrl(new Set(fade.map(it => it.g)), { due: true }) });
+    if (!out.length) out.push(somethingNew());
+    // Smaller rows, whatever comes first.
+    const old = work.filter(x => x.old).length;
+    if (old) out.push({ t: `${old} older homework${old === 1 ? '' : 's'} not finished`, d: 'Due more than a week ago.', b: 'See ' + (old === 1 ? 'it' : 'them'), href: '/version2/tracking/todo.html' });
+    const list = map.vocabListFor(C.type), today = K.isoDay(K.daysFromNow(-7));
+    const others = (homework || []).filter(x => !x.p.done && x.a.vocab_list !== list && !(x.a.due_date && x.a.due_date < today)).length;
+    if (others) out.push({ t: 'Homework for your other courses', d: `${others} still to finish.`, b: 'See ' + (others === 1 ? 'it' : 'them'), href: '/version2/tracking/todo.html' });
+    if (otherWork) out.push({ t: 'Tests and assessments', d: `Your teacher has set ${otherWork}.`, b: 'See ' + (otherWork === 1 ? 'it' : 'them'), href: '/version2/tracking/todo.html' });
+    return out;
+  }
+  // Nothing has to be done: the chapter the class is on, or the next one after
+  // it with something left to learn, or any earlier one.
+  function somethingNew() {
+    const ids = C.groups.map(g => g.id), at = Math.max(0, ids.indexOf(reachedGroup()));
+    const id = ids.slice(at).concat(ids.slice(0, at)).find(x => C.items.some(it => it.g === x && !knowsIt(it)));
+    if (!id) return { t: 'You know all of it', d: `Every one of the ${C.items.length} ${noun(2)} in this course.`, b: 'Practise them again', href: testerUrl(new Set(ids)) };
+    const left = C.items.filter(it => it.g === id && !knowsIt(it)), quick = left.some(it => !it.explain);
+    return { t: 'Learn something new', d: `${uid && homework ? 'Nothing is set for this course right now. ' : ''}${esc(labelOf(id))} has ${left.length} ${noun(left.length)} you don’t know yet.`, b: 'Start', href: testerUrl(new Set([id]), { unknown: true, ask: C.type === 'civ-alevel' ? (quick ? 'recall' : 'explain') : '' }) };
+  }
+  function goalLine() {
+    const g = C.goal;
+    if (!g) return '';
+    const edit = text => `<button type="button" class="plain" data-goal="edit">${text}</button>`;
+    if (g.editing) return `<form data-goalform><label for="goalInput">My goal: questions a week</label><input type="number" id="goalInput" min="1" max="100000" value="${g.mine || g.cls || 100}"><button type="submit">Save</button>${g.mine != null ? '<button type="button" class="plain" data-goal="clear">Remove my goal</button>' : ''}<button type="button" class="plain" data-goal="cancel">Cancel</button></form>`;
+    if (g.mine == null && g.cls == null) return edit('Set yourself a weekly goal');
+    const goals = [g.mine != null ? 'your goal is ' + g.mine : '', g.cls != null ? 'your class goal is ' + g.cls : ''].filter(Boolean).join(' and ');
+    const hit = g.done >= Math.max(g.mine || 0, g.cls || 0);
+    return `<b>${g.done} question${g.done === 1 ? '' : 's'}</b> answered this week; ${goals}.${hit ? ' You’ve done it.' : ''} ${edit(g.mine != null ? 'Change' : 'Set my own')}`;
   }
 
-  // ── Practise ──
-  // Columns that the tools fill exactly, so the last row has no gap:
-  // 2 → 2, 3 → 3, 4 → 4 (2 × 2 on tablets), 6 → 3, 8 → 4.
-  function toolColumns(n) {
-    if (n <= 4) return n;
-    if (n % 3 === 0) return 3;
-    if (n % 4 === 0) return 4;
-    return 3;
-  }
-
-  function renderPractise() {
-    const box = $('cd-practise');
-    if (!box) return;
-    const tools = hub.practise || [];
-    box.classList.toggle('hidden', !tools.length);
-    box.innerHTML = tools.length ? `<h2 class="cd-section-title" id="cdPractiseTitle">More ways to practise</h2>
-      <div class="cd-grid" style="--cd-cols:${toolColumns(tools.length)}">${tools.map(t => `
-        <a class="cd-card cd-tool" href="${esc(t.href)}"><h3>${esc(t.title)}</h3><p>${esc(t.desc)}</p>
-          <span class="cd-go">Open &rarr;</span></a>`).join('')}</div>` : '';
-    syncJump();
-  }
-
-  // ── Revise ──
-  async function loadRevise(type) {
-    const h = map().hubFor(type) || { revise: [] };
-    const sources = await Promise.all((h.revise || []).map(async src => {
-      try {
-        const res = await fetch(src.index, { credentials: 'same-origin' });
-        if (!res.ok) return null;
-        const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
-        return { src, groups: parseIndex(doc, src) };
-      } catch (_e) { return null; }
-    }));
-    reviseCache[type] = sources.filter(Boolean);
-    if (type === course) { renderRevise(); scrollToHash(); }
-  }
-
-  function parseIndex(doc, src) {
-    const base = new URL(src.index, location.origin);
-    const clean = (el) => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
-    const sameCourse = (href) => {
-      if (!href || href.startsWith('#')) return null;
-      const url = new URL(href, base);
-      if (url.origin !== location.origin || !url.pathname.startsWith(base.pathname) || /tester\.html$/.test(url.pathname) || /\.pdf$/i.test(url.pathname)) return null;
-      return url;
+  // ── 2. What do I know? ──
+  function knowBox() {
+    const all = inGroups(C.picks), kn = all.filter(knowsIt), un = all.filter(it => !knowsIt(it)), show = tab === 'learn' ? un : kn;
+    const tile = g => {
+      const its = C.items.filter(it => it.g === g.id), k = its.filter(knowsIt).length, on = C.picks.has(g.id);
+      return `<button type="button" class="tile${on ? ' on' : ''}" aria-pressed="${on}" data-tile="${esc(g.id)}"><strong>${esc(g.label)}</strong><span>${k} of ${its.length}</span><span class="bar" aria-hidden="true"><i style="width:${its.length ? Math.round(k / its.length * 100) : 0}%"></i></span></button>`;
     };
-    // Course pages: one panel per topic, lessons as rows (links when written).
-    const lessonFromRow = (row) => {
-      const a = row.matches('a[href]') ? row : row.querySelector('.rt a[href]');
-      if (!a) return null;
-      const url = sameCourse(a.getAttribute('href'));
-      if (!url) return null;
-      const code = row.querySelector('.code');
-      const n = code && /^\d/.test(clean(code)) ? clean(code) : '';
-      const titleEl = (row.querySelector('.rt') || row).cloneNode(true);
-      titleEl.querySelectorAll('.code').forEach(x => x.remove());
-      return { href: url.pathname + url.search, n, title: clean(titleEl), desc: clean(row.querySelector('.rm')) };
+    const row = it => {
+      const note = tab === 'known' && K.faded(rec(it)) ? ' <i>(not practised for a while)</i>' : '';
+      const b = covered ? `<button type="button" class="peek" data-peek aria-label="Show the ${C.civ ? 'answer' : 'meaning'} of ${esc(it.a)}">${esc(it.b)}</button>` : esc(it.b);
+      return `<li><b>${esc(it.a)}${note}</b><span>${b}</span></li>`;
     };
-    const groups = [];
-    const panels = doc.querySelectorAll('.cols > .stack .panel');
-    if (panels.length) {
-      panels.forEach((panel, i) => {
-        const lessons = Array.from(panel.querySelectorAll('.rows .row')).map(lessonFromRow).filter(Boolean);
-        if (!lessons.length) return;
-        const head = clean(panel.querySelector('.ph .t')) || src.title;
-        const m = /^([\d.]+)\s*·\s*(.*)$/.exec(head);
-        const isTopic = /^topic-/.test(panel.id);
-        groups.push({ id: src.index + '#' + i, num: m ? m[1] : '', title: m ? m[2] : (isTopic ? head : src.title), sub: isTopic ? '' : (head && head !== src.title ? head : (src.sub || '')), lessons });
-      });
-      return groups;
-    }
-    // Older hub pages: accordion topics and resource rows.
-    const lessonFrom = (a) => {
-      const url = sameCourse(a.getAttribute('href') || '');
-      if (!url) return null;
-      const badge = a.querySelector('.type-badge');
-      const n = badge && /^\d/.test(badge.textContent.trim()) ? badge.textContent.trim() : '';
-      const titleEl = (a.querySelector('.row-title') || a).cloneNode(true);
-      titleEl.querySelectorAll('.row-books, .mini-badge').forEach(x => x.remove());
-      return { href: url.pathname + url.search, n, title: clean(titleEl), desc: clean(a.querySelector('.row-desc')) };
-    };
-    const items = doc.querySelectorAll('.accordion-item');
-    if (items.length) {
-      items.forEach((item, i) => {
-        const lessons = Array.from(item.querySelectorAll('a.resource-row--link')).map(lessonFrom).filter(Boolean);
-        if (!lessons.length) return;
-        const num = clean(item.querySelector('.acc-n'));
-        const title = clean(item.querySelector('.acc-title') || item.querySelector('.accordion-trigger')) || ('Topic ' + (i + 1));
-        groups.push({ id: src.index + '#' + i, num, title, lessons });
-      });
-    } else {
-      const lessons = Array.from(doc.querySelectorAll('a.resource-row--link')).map(lessonFrom).filter(Boolean);
-      if (lessons.length) groups.push({ id: src.index, num: '', title: src.title, sub: src.sub || '', lessons });
-    }
-    const count = {};
-    groups.forEach(g => g.lessons.forEach(l => { count[l.title] = (count[l.title] || 0) + 1; }));
-    groups.forEach(g => g.lessons.forEach(l => {
-      if (count[l.title] > 1 && !l.n && g.title && g.title !== l.title) {
-        l.title = /revision/i.test(l.title) ? g.title : g.title + ' · ' + l.title;
-        if (!l.n) l.n = g.num;
-      }
-    }));
-    return groups;
+    const go = (text, opts, cls) => `<a class="btnlike ${cls}" href="${esc(testerUrl(C.picks, opts))}">${text}</a>`;
+    let practise = '';
+    if (un.length && C.type === 'civ-alevel') {
+      // The Odyssey asks its two kinds of question separately.
+      const ex = un.filter(it => it.explain).length, q = un.length - ex;
+      practise = '<div class="row">' + (q ? go(`Practise the ${q} short question${q === 1 ? '' : 's'} I don’t know`, { unknown: true, ask: 'recall' }, 'go') : '') +
+        (ex ? go(`Practise the ${ex} explain question${ex === 1 ? '' : 's'}`, { unknown: true, ask: 'explain' }, q ? '' : 'go') : '') + '</div>';
+    } else if (un.length) practise = go(`Practise the ${un.length} I don’t know`, { unknown: true }, 'go');
+    return `<div class="head"><h2>What do I know?</h2><p>Got a test? Pick the ${C.civ ? 'topics' : map.hubFor(C.type).noun.toLowerCase() + 's'} it’s on.</p></div>
+      <div class="tiles">${C.groups.map(tile).join('')}</div>` +
+      (!C.picks.size ? '<p class="sum">Pick at least one above.</p>' :
+      `<div class="sum"><h3>${un.length ? `You know ${kn.length} of ${all.length}. ${un.length} to learn.` : `You know all ${all.length}.`}</h3>${practise}</div>
+      <div class="row lists"><div class="seg" role="group" aria-label="Which to show"><button type="button" data-tab="learn" class="${tab === 'learn' ? 'on' : ''}" aria-pressed="${tab === 'learn'}">To learn (${un.length})</button><button type="button" data-tab="known" class="${tab === 'known' ? 'on' : ''}" aria-pressed="${tab === 'known'}">Know (${kn.length})</button></div>${show.length ? `<button type="button" data-cover>${covered ? 'Show' : 'Cover'} the ${C.civ ? 'answers' : 'meanings'}</button>` : ''}</div>
+      ${show.length ? `<ul class="words${C.civ ? ' q' : ''}">${show.map(row).join('')}</ul>` : `<p class="note" style="margin-top:14px">${tab === 'learn' ? 'Nothing left to learn here.' : 'None yet. They appear here once you keep getting them right.'}</p>`}`);
   }
 
-  function ago(t) {
-    const days = Math.floor((Date.now() - t) / 86400000);
-    if (days <= 0) return 'today';
-    if (days === 1) return 'yesterday';
-    if (days < 7) return days + ' days ago';
-    return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  function draw() {
+    const [first, ...rest] = jobs();
+    const banner = !uid ? `<section class="box head"><div><h3>Sign in to keep track of your learning</h3><p>Right now your answers are only saved in this browser. With a free account they are saved on any device.</p></div><div class="row"><a class="btnlike go" href="/auth/register.html">Create a free account</a><a class="btnlike" href="/auth/login.html">Sign in</a></div></section>`
+      : C.offline ? '<section class="box" role="status"><h3>Cloud sync is offline</h3><p>Your progress is being saved in this browser for now. Reload in a minute.</p></section>' : '';
+    $('progressPage').innerHTML = `${banner}<div id="ppJobs"><section class="dark first"><div><p>Do this first</p><h2>${esc(first.t)}</h2><p>${first.d}</p></div><a class="btnlike lamp" href="${esc(first.href)}">${esc(first.b)}</a></section>
+      ${rest.length ? `<div class="then">${rest.map(j => `<div><div><b>${esc(j.t)}</b><p class="note">${j.d}</p></div><a class="btnlike" href="${esc(j.href)}">${esc(j.b)}</a></div>`).join('')}</div>` : ''}
+      <div class="goal" id="ppGoal">${goalLine()}</div></div>
+      <section class="box${C.civ ? ' civ' : ''}" id="ppKnow">${knowBox()}</section>`;
+    drawn = true;
+  }
+  // Redraw one part and put the keyboard back where it was.
+  function redraw(id, html, focus) {
+    $(id).innerHTML = html;
+    const el = focus && $(id).querySelector(focus);
+    if (el) el.focus({ preventScroll: true });
   }
 
-  function renderRevise() {
-    const box = $('cd-revise');
-    if (!box) return;
-    const head = '<h2 class="cd-section-title" id="cdReviseTitle">Revise</h2>';
-    box.classList.toggle('hidden', !(hub.revise && hub.revise.length));
-    syncJump();
-    if (!hub.revise || !hub.revise.length) { box.innerHTML = ''; return; }
-    const sources = reviseCache[course];
-    if (!sources) {
-      box.innerHTML = head + '<p class="cd-empty">Loading lessons…</p>';
-      loadRevise(course);
-      return;
-    }
-    const hadFocus = document.activeElement && document.activeElement.id === 'cdSearch';
-    const pos = hadFocus ? document.activeElement.selectionStart : null;
-    const q = reviseQuery.trim().toLowerCase();
-    const last = map().lastLessons();
-    const lastHrefs = new Set(Object.values(last).map(l => l.href));
-    const carry = hub.revise.map(r => last[new URL(r.index, location.origin).pathname]).filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
-    const total = sources.reduce((n, s) => n + s.groups.reduce((m, g) => m + g.lessons.length, 0), 0);
-    const multi = sources.length > 1;
-
-    const body = sources.map(({ src, groups }) => {
-      const shown = groups.map(g => ({ g, lessons: q ? g.lessons.filter(l => (l.n + ' ' + l.title + ' ' + l.desc + ' ' + g.title).toLowerCase().includes(q)) : g.lessons }))
-        .filter(x => x.lessons.length);
-      if (!shown.length) return '';
-      const autoOpen = !multi && groups.length === 1;
-      const html = shown.map(({ g, lessons }) => {
-        const open = q || autoOpen || openTopics.has(g.id);
-        return `<div class="cd-topic${open ? ' open' : ''}">
-          <button class="cd-topic-head" type="button" data-cd-topic="${esc(g.id)}" aria-expanded="${open ? 'true' : 'false'}">
-            ${g.num ? `<span class="cd-topic-num">${esc(g.num)}</span>` : ''}
-            <span class="cd-topic-title">${esc(g.title)}<small>${g.sub ? esc(g.sub) + ' · ' : ''}${g.lessons.length} ${g.lessons.length === 1 ? 'page' : 'pages'}</small></span>
-            <span class="cd-chev" aria-hidden="true">&rsaquo;</span>
-          </button>
-          ${open ? `<div class="cd-lessons">${lessons.map(l => `
-            <a class="cd-lesson" href="${esc(l.href)}"><span class="cd-lesson-n">${esc(l.n)}</span>
-              <span class="cd-lesson-t"><b>${esc(l.title)}</b>${l.desc ? `<span>${esc(l.desc)}</span>` : ''}</span>
-              ${lastHrefs.has(l.href) ? '<span class="cd-chip">Last opened</span>' : ''}</a>`).join('')}</div>` : ''}
-        </div>`;
-      }).join('');
-      return multi && groups.length > 1
-        ? `<div class="cd-source"><span>${esc(src.title)}</span><a href="${esc(src.index)}">Course page</a></div>${html}`
-        : html;
-    }).join('');
-
-    box.innerHTML = `${head}
-      ${carry && !q ? `<a class="cd-carry" href="${esc(carry.href)}"><span class="cd-work-main"><span class="cd-work-title">Carry on: ${esc((carry.n ? carry.n + ' ' : '') + carry.title)}</span>
-        <span class="cd-work-meta">${esc(carry.group || '')}${carry.at ? ' · opened ' + esc(ago(carry.at)) : ''}</span></span><span class="cd-go">Open &rarr;</span></a>` : ''}
-      <label for="cdSearch" style="position:absolute;left:-9999px">Search lessons</label>
-      <input class="cd-search" id="cdSearch" type="search" autocomplete="off" placeholder="Search ${total} pages, e.g. a name, a book or a line number" value="${esc(reviseQuery)}">
-      ${body || `<p class="cd-empty">Nothing matches “${esc(reviseQuery)}”. Try a name, a book or a line number.</p>`}`;
-    const input = $('cdSearch');
-    input.addEventListener('input', () => { reviseQuery = input.value; renderRevise(); });
-    if (hadFocus) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (_e) { /* type=search */ } }
+  // ── no courses yet ──
+  function pickCourses() {
+    $('topbarTitle').innerHTML = '<b>Your progress</b>';
+    $('progressPage').innerHTML = `<section class="box"><h2>Which courses are you studying?</h2>
+      <p class="note" style="margin-top:8px">Pick them below. From then on, every answer you give in their testers is saved here. You can change them any time on your profile.</p>
+      <div class="civ"><div class="tiles">${map.shipped().map(c => `<button type="button" class="tile" aria-pressed="false" data-course="${c.type}"><strong>${esc(c.label)}</strong></button>`).join('')}</div></div>
+      <div class="row" style="margin-top:14px"><button type="button" class="go" data-savecourses disabled>Start tracking</button></div></section>`;
+  }
+  async function saveCourses(btn) {
+    const picked = Array.from(document.querySelectorAll('[data-course][aria-pressed="true"]')).map(b => b.dataset.course);
+    btn.disabled = true; btn.textContent = 'Saving…';
+    const { error } = await sb().from('users').update({ tracked_courses: picked }).eq('id', uid);
+    if (error) { btn.disabled = false; btn.textContent = 'Start tracking'; alert('Could not save: ' + error.message); return; }
+    location.reload();
   }
 
-  // ── level columns ──
-  // On wide screens the confidence map sits beside a side column. Cap the
-  // map at the side column's height (it scrolls inside its card) so the two
-  // end level instead of leaving an empty patch under the shorter one.
-  function balance() {
-    document.querySelectorAll('#cd-overview .track-grid').forEach(grid => {
-      const body = grid.querySelector('.wordmap-body');
-      const side = grid.querySelector('.track-side');
-      if (!body || !side) return;
-      body.style.maxHeight = '';
-      if (window.innerWidth <= 1100 || !grid.offsetParent) return;
-      const card = body.closest('.wordmap-card');
-      const chrome = card.offsetHeight - body.offsetHeight;
-      // The side column is stretched to the row, so measure its cards.
-      const cards = Array.from(side.children).filter(c => c.offsetParent);
-      if (!cards.length) return;
-      const natural = cards[cards.length - 1].getBoundingClientRect().bottom - cards[0].getBoundingClientRect().top;
-      const room = natural - chrome;
-      if (body.scrollHeight > room && room > 160) body.style.maxHeight = room + 'px';
-    });
+  async function saveGoal(value) {
+    const me = C;
+    const { error } = await sb().from('users').update({ weekly_goal: value }).eq('id', uid);
+    if (error) { alert('Could not save your goal: ' + error.message); return; }
+    me.goal.mine = value; me.goal.editing = false;
+    if (me === C) redraw('ppGoal', goalLine(), '[data-goal]');
   }
-  let balanceQueued = false;
-  function queueBalance() {
-    if (balanceQueued) return;
-    balanceQueued = true;
-    requestAnimationFrame(() => { balanceQueued = false; balance(); });
+
+  function help() {
+    const civ = C && C.civ, one = civ ? 'question' : 'word', many = civ ? 'questions' : 'words';
+    K.sheet(`<h2>How this page works</h2>
+      <h3>Do this first</h3><p>The big button is the most useful thing to do now: a Do Now or game your teacher has started, then homework, then ${many} you are starting to forget. If there is nothing you have to do, it suggests something new.</p>
+      <h3>What counts as knowing it</h3><p>Every answer you give moves your score for that ${one} up or down. When it is high enough that we can be sure you weren’t guessing, the ${one} counts as one you know. Get it wrong later and it can go back to your “To learn” list.</p>
+      ${civ ? '' : '<h3>Keeping what you’ve learnt</h3><p>Words you know come back for a quick check after a week or so, then after longer and longer gaps, so they stay in your memory.</p>'}
+      <h3>Getting ready for a test</h3><p>Pick the ${civ ? 'topics' : 'chapters or sets'} it is on. “To learn” shows what you don’t know yet. Cover the ${civ ? 'answers' : 'meanings'} to test yourself, then tap one to check it. “Practise the ones I don’t know” asks only those.</p>`, { label: 'How this page works' });
   }
-  if (window.ResizeObserver) {
-    const ro = new ResizeObserver(queueBalance);
-    const watch = () => document.querySelectorAll('#cd-overview .track-side, #cd-overview .wordmap').forEach(el => {
-      if (!el.dataset.cdWatched) { el.dataset.cdWatched = '1'; ro.observe(el); }
-    });
-    new MutationObserver(() => { watch(); queueBalance(); }).observe(document.documentElement, { childList: true, subtree: true });
-    watch();
-  }
-  window.addEventListener('resize', queueBalance);
 
   // ── events ──
   document.addEventListener('click', e => {
-    const topic = e.target.closest('[data-cd-topic]');
-    if (topic) {
-      const id = topic.dataset.cdTopic;
-      openTopics.has(id) ? openTopics.delete(id) : openTopics.add(id);
-      renderRevise();
-      return;
-    }
-    if (e.target.closest('[data-cd-recheck]')) {
-      delete todayCache[course];
-      loadToday();
-      return;
-    }
-    // Sidebar course links switch course in place on the dashboard.
+    // Sidebar course links switch course in place.
     const link = e.target.closest('a.tnav-course');
-    if (link && typeof window.showCourseBody === 'function' && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    if (link && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       e.preventDefault();
-      history.pushState(null, '', map().hubUrl(link.dataset.course));
-      window.showCourseBody(link.dataset.course);
+      history.pushState(null, '', map.hubUrl(link.dataset.course));
+      setCourse(link.dataset.course);
       window.scrollTo(0, 0);
+      return;
     }
+    if (e.target.closest('#helpBtn')) { help(); return; }
+    const b = e.target.closest('.tp button'), d = b && b.dataset;
+    if (!b) return;
+    if (d.course) {
+      b.setAttribute('aria-pressed', b.classList.toggle('on'));
+      document.querySelector('[data-savecourses]').disabled = !document.querySelector('[data-course][aria-pressed="true"]');
+    } else if ('savecourses' in d) saveCourses(b);
+    else if (!C || !drawn) return;
+    else if (d.tile) {
+      if (!C.picks.delete(d.tile)) C.picks.add(d.tile);
+      savePicks();
+      redraw('ppKnow', knowBox(), `[data-tile="${CSS.escape(d.tile)}"]`);
+    } else if (d.tab) { tab = d.tab; redraw('ppKnow', knowBox(), `[data-tab="${d.tab}"]`); }
+    else if ('cover' in d) { covered = !covered; redraw('ppKnow', knowBox(), '[data-cover]'); }
+    else if ('peek' in d) {
+      const see = b.classList.toggle('see');
+      if (see) b.removeAttribute('aria-label'); else b.setAttribute('aria-label', 'Show it again');
+    } else if (d.goal === 'clear') saveGoal(null);
+    else if (d.goal) { C.goal.editing = d.goal === 'edit'; redraw('ppGoal', goalLine(), d.goal === 'edit' ? '#goalInput' : '[data-goal]'); }
   });
-  window.addEventListener('hashchange', scrollToHash);
+  document.addEventListener('submit', e => {
+    if (!e.target.closest('[data-goalform]')) return;
+    e.preventDefault();
+    const n = parseInt($('goalInput').value, 10);
+    if (n > 0) saveGoal(n);
+  });
   window.addEventListener('popstate', () => {
     const t = new URLSearchParams(location.search).get('course');
-    if (t && t !== course && typeof window.showCourseBody === 'function') window.showCourseBody(t);
+    if (t && C && t !== C.type) setCourse(t);
   });
+  // Coming back to the page (from a tester, or another tab): a Do Now may have
+  // started and answers will have changed.
+  let hiddenAt = 0;
+  const refresh = () => { if (C && drawn && !K.isOpen() && !(C.goal && C.goal.editing)) load(C); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (Date.now() - hiddenAt > 5000) refresh();
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
 
-  window.ClassicaliaCourseDash = { setCourse };
+  // ── start ──
+  async function loadAccount() {
+    try {
+      const { data, error } = await sb().from('users').select('course_ranges').eq('id', uid).maybeSingle();
+      if (!error) accountRanges = (data && data.course_ranges) || {};
+    } catch (_e) { /* column missing: this browser only */ }
+    try {
+      // A pupil's own setting (older accounts) counts for GCSE Latin.
+      const { data: me } = await sb().from('users').select('grammar_chapter').eq('id', uid).maybeSingle();
+      if (me && me.grammar_chapter) reached['latin-gcse'] = me.grammar_chapter;
+      const { data } = await sb().from('v2_class_members').select('v2_classes(type, grammar_chapter)').eq('student_id', uid);
+      (data || []).forEach(({ v2_classes: c }) => { if (c && c.type && c.grammar_chapter > (reached[c.type] || 0)) reached[c.type] = c.grammar_chapter; });
+    } catch (_e) { /* no class setting */ }
+  }
+  // The courses to offer: signed out, GCSE Latin; signed in, the ones ticked on
+  // the profile plus those of the pupil's classes.
+  async function myCourses() {
+    if (!uid) return ['latin-gcse'];
+    const types = new Set();
+    const { data, error } = await sb().from('users').select('tracked_courses').eq('id', uid).maybeSingle();
+    if (!error) ((data && data.tracked_courses) || []).forEach(t => types.add(t));
+    try {
+      const { data: rows } = await sb().from('v2_class_members').select('v2_classes(type)').eq('student_id', uid);
+      (rows || []).forEach(r => { if (r.v2_classes && r.v2_classes.type) types.add(r.v2_classes.type); });
+    } catch (_e) { /* not in a class */ }
+    if (error && !types.size) types.add('latin-gcse');   // the setting isn't there yet
+    return Array.from(types);
+  }
+  async function init() {
+    // Find out who is signed in before anything else: supabase-js reports a
+    // restored session as a sign-in, which would otherwise look like a change
+    // of user below and reload the page for ever.
+    try { const { data } = await sb().auth.getUser(); uid = data && data.user ? data.user.id : null; } catch (_e) { uid = null; }
+    if (uid) await loadAccount();
+    const mine = await myCourses(), asked = new URLSearchParams(location.search).get('course');
+    if (!mine.length) pickCourses();
+    else await setCourse(mine.includes(asked) || (!uid && map.isShipped(asked)) ? asked : map.defaultCourse(mine));
+    if (sb().auth.onAuthStateChange) sb().auth.onAuthStateChange((_event, s) => {
+      if ((s && s.user ? s.user.id : null) !== uid) location.reload();
+    });
+  }
+  init();
 })();

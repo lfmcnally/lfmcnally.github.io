@@ -1773,7 +1773,8 @@ async function flushSessionLog() {
 
 // lockMode: the session picks multiple choice or typing per word from the
 // student's confidence, with no switch to change it (weak-spots tests).
-async function startSessionWithPool(pool, mode, strategy, lockMode) {
+async function startSessionWithPool(pool, mode, strategy, lockMode, spare) {
+  spareWords = spare || [];
   hwRun = false;   // startHomework() switches it back on for homework runs
   { const pt = document.getElementById('progressText'); if (pt) pt.parentElement.style.display = ''; }
   sessionStrategy = strategy || 'standard';
@@ -1993,6 +1994,19 @@ function showAutoStartNotice(message) {
   bar.textContent = message;
 }
 
+// Optional address settings from the progress page. They only narrow which
+// words are asked:
+//   only=2,5    just these chapters/sets
+//   unknown=1   just words not known yet (confidence below 95%)
+//   due=1       just known words whose review date has passed
+function narrowPool(pool, params) {
+  const only = (params.get('only') || '').split(',').map(n => parseInt(n, 10)).filter(Number.isFinite);
+  let out = only.length ? pool.filter(w => only.includes(w.chapter)) : pool;
+  if (params.get('unknown') === '1') out = out.filter(w => !(w.t > 0 && w.p >= 0.95));
+  if (params.get('due') === '1') out = out.filter(w => w.t > 0 && w.p >= 0.95 && w.nextReviewAt && Date.parse(w.nextReviewAt) <= Date.now());
+  return out;
+}
+
 async function maybeAutoStart() {
   const params = new URLSearchParams(window.location.search);
   const queueName = params.get('queue');
@@ -2045,13 +2059,16 @@ async function maybeAutoStart() {
   } else {
     pool = allWords;
   }
+  const asked = narrowPool(pool, params);
+  const narrowed = asked.length < pool.length;
+  if (!asked.length) { showAutoStartNotice('There are no words left to ask here. Choose some below.'); return; }
 
   // startSessionWithPool only needs {latin, english, info, chapter} from each;
   // it will rehydrate p/t/SR state from the store itself.
-  const clean = pool.map(({ p, t, distinctCorrectDays, nextReviewAt, ...rest }) => rest);
+  const clean = asked.map(({ p, t, distinctCorrectDays, nextReviewAt, ...rest }) => rest);
   // A queue or an assigned range is a focused set → standard selector. A plain
   // smart session (?auto=1) gets the frontier + throttle strategy.
-  await startSessionWithPool(clean, 'mc', queueName ? 'standard' : (hasRange ? 'coverage' : 'smart'), true);
+  await startSessionWithPool(clean, 'mc', queueName ? 'standard' : (hasRange || narrowed ? 'coverage' : 'smart'), true, narrowed ? allWords : []);
 }
 
 // ═══════════════════════════════════════════════════════
@@ -2316,9 +2333,18 @@ function renderAnswerArea() {
 }
 
 // ── Multiple choice ──
+// Set for a narrowed session (see narrowPool): words that can still appear as
+// wrong answers when fewer than four words are being asked.
+let spareWords = [];
+
 function renderMC() {
   // pick 3 wrong answers from same pool (different words)
-  const others = activeWords.filter(w => w.latin !== currentWord.latin);
+  let others = activeWords.filter(w => w.latin !== currentWord.latin);
+  if (others.length < 3 && spareWords.length) {
+    const have = new Set(activeWords.map(w => w.latin));
+    others = others.concat([...spareWords].sort(() => Math.random() - 0.5)
+      .filter(w => !have.has(w.latin) && w.english !== currentWord.english).slice(0, 3 - others.length));
+  }
   const shuffled = [...others].sort(() => Math.random() - 0.5).slice(0, 3);
   const options = [...shuffled, currentWord].sort(() => Math.random() - 0.5);
 
