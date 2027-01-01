@@ -722,7 +722,7 @@ def build_courses():
 # ───────────────────────── subject pages ─────────────────────────
 DECKS = {
     'latin': 'OCR GCSE and A-level Latin: the vocabulary tester with every defined word, grammar practice, and the set texts read line by line with notes.',
-    'greek': 'OCR GCSE and A-level Classical Greek: the vocabulary tester, and the GCSE Herodotus set text read line by line with notes. More set texts and language notes are on the way.',
+    'greek': 'OCR GCSE and A-level Classical Greek: the vocabulary tester, and the GCSE Herodotus and <em>Odyssey</em> 10 set texts read line by line with notes. More set texts and language notes are on the way.',
     'civ': 'OCR GCSE and A-level Classical Civilisation: revision notes, sources and flashcards for each component, with quizzes that remember what you find hard.',
 }
 TOOLS = {
