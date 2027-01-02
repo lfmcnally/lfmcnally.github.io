@@ -85,7 +85,7 @@
   function testerUrl(ids, opts) {
     const o = opts || {}, base = map.get(C.type).weakSpotsUrl;
     const order = C.groups.map(g => g.id).filter(id => ids.has(id));
-    return base + map.scopeQuery(C.type, order) + (o.unknown ? '&unknown=1' : '') + (o.due ? '&due=1' : '') + (o.ask ? '&ask=' + o.ask : '');
+    return base + map.scopeQuery(C.type, order) + (o.unknown ? '&unknown=1' : '') + (o.due ? '&due=1' : '') + (o.building ? '&building=1' : '') + (o.ask ? '&ask=' + o.ask : '');
   }
 
   // ── remembered picks ──
@@ -290,13 +290,15 @@
 
   // ── 2. What do I know? ──
   function knowBox() {
-    const all = inGroups(C.picks), kn = all.filter(knowsIt), un = all.filter(it => !knowsIt(it)), show = tab === 'learn' ? un : kn;
+    const all = inGroups(C.picks), kn = all.filter(knowsIt), un = all.filter(it => !knowsIt(it)), bu = kn.filter(it => K.building(rec(it)));
+    const show = tab === 'learn' ? un : tab === 'building' ? bu : kn;
     const tile = g => {
       const its = C.items.filter(it => it.g === g.id), k = its.filter(knowsIt).length, on = C.picks.has(g.id);
       return `<button type="button" class="tile${on ? ' on' : ''}" aria-pressed="${on}" data-tile="${esc(g.id)}"><strong>${esc(g.label)}</strong><span>${k} of ${its.length}</span><span class="bar" aria-hidden="true"><i style="width:${its.length ? Math.round(k / its.length * 100) : 0}%"></i></span></button>`;
     };
     const row = it => {
-      const note = tab === 'known' && K.faded(rec(it)) ? ' <i>(not practised for a while)</i>' : '';
+      const n = K.daysLeft(rec(it));
+      const note = tab === 'building' ? ` <i>(${n} more day${n === 1 ? '' : 's'})</i>` : tab === 'known' && K.faded(rec(it)) ? ' <i>(not practised for a while)</i>' : '';
       const b = covered ? `<button type="button" class="peek" data-peek aria-label="Show the ${C.civ ? 'answer' : 'meaning'} of ${esc(it.a)}">${esc(it.b)}</button>` : esc(it.b);
       return `<li><b>${esc(it.a)}${note}</b><span>${b}</span></li>`;
     };
@@ -308,25 +310,35 @@
       practise = '<div class="row">' + (q ? go(`Practise the ${q} short question${q === 1 ? '' : 's'} I don’t know`, { unknown: true, ask: 'recall' }, 'go') : '') +
         (ex ? go(`Practise the ${ex} explain question${ex === 1 ? '' : 's'}`, { unknown: true, ask: 'explain' }, q ? '' : 'go') : '') + '</div>';
     } else if (un.length) practise = go(`Practise the ${un.length} I don’t know`, { unknown: true }, 'go');
+    // Building ones are known, so they are in the Know list too.
+    const again = opts => `<a class="btnlike" href="${esc(testerUrl(C.picks, Object.assign({ building: true }, opts)))}">`;
+    let more = '';
+    if (tab === 'building') {
+      const ex = C.type === 'civ-alevel' ? bu.filter(it => it.explain).length : 0, q = bu.length - ex;
+      const text = (n, what) => `Practise the ${n} ${what}I’m building</a>`;
+      more = `<div class="row" style="margin-top:14px"><p class="note" style="flex:1 1 300px">You know these, but each one has to be right on three different days to lock it in.${C.civ ? '' : ' Only typed answers count.'} Getting one right twice in a day counts once.</p>` +
+        (q ? again(C.type === 'civ-alevel' ? { ask: 'recall' } : {}) + text(q, ex ? 'short ones ' : '') : '') +
+        (ex ? again({ ask: 'explain' }) + text(ex, 'explain questions ') : '') + '</div>';
+    }
     return `<div class="head"><h2>What do I know?</h2><p>Got a test? Pick the ${C.civ ? 'topics' : map.hubFor(C.type).noun.toLowerCase() + 's'} it’s on.</p></div>
       <div class="tiles">${C.groups.map(tile).join('')}</div>` +
       (!C.picks.size ? '<p class="sum">Pick at least one above.</p>' :
       `<div class="sum"><h3>${un.length ? `You know ${kn.length} of ${all.length}. ${un.length} to learn.` : `You know all ${all.length}.`}</h3>${practise}</div>
-      <div class="row lists"><div class="seg" role="group" aria-label="Which to show"><button type="button" data-tab="learn" class="${tab === 'learn' ? 'on' : ''}" aria-pressed="${tab === 'learn'}">To learn (${un.length})</button><button type="button" data-tab="known" class="${tab === 'known' ? 'on' : ''}" aria-pressed="${tab === 'known'}">Know (${kn.length})</button></div>${show.length ? `<button type="button" data-cover>${covered ? 'Show' : 'Cover'} the ${C.civ ? 'answers' : 'meanings'}</button>` : ''}</div>
-      ${show.length ? `<ul class="words${C.civ ? ' q' : ''}">${show.map(row).join('')}</ul>` : `<p class="note" style="margin-top:14px">${tab === 'learn' ? 'Nothing left to learn here.' : 'None yet. They appear here once you keep getting them right.'}</p>`}`);
+      <div class="row lists"><div class="seg" role="group" aria-label="Which to show"><button type="button" data-tab="learn" class="${tab === 'learn' ? 'on' : ''}" aria-pressed="${tab === 'learn'}">To learn (${un.length})</button><button type="button" data-tab="building" class="${tab === 'building' ? 'on' : ''}" aria-pressed="${tab === 'building'}">Building (${bu.length})</button><button type="button" data-tab="known" class="${tab === 'known' ? 'on' : ''}" aria-pressed="${tab === 'known'}">Know (${kn.length})</button></div>${show.length ? `<button type="button" data-cover>${covered ? 'Show' : 'Cover'} the ${C.civ ? 'answers' : 'meanings'}</button>` : ''}</div>${show.length ? more : ''}
+      ${show.length ? `<ul class="words${C.civ ? ' q' : ''}">${show.map(row).join('')}</ul>` : `<p class="note" style="margin-top:14px">${tab === 'learn' ? 'Nothing left to learn here.' : tab === 'building' ? 'Nothing here. Anything you know but haven’t got right on three different days will be listed here.' : 'None yet. They appear here once you keep getting them right.'}</p>`}`);
   }
 
   // ── 3. A square for every question or word ──
   // The same squares, colours and order as the class page shows for one pupil.
-  const MINE = ['Not tried yet', 'You mostly get it wrong', 'You’re still learning it', 'You know it'];
-  const squaresOf = g => C.items.map((it, i) => ({ it, i, l: K.level(rec(it)) })).filter(x => x.it.g === g.id)
-    .sort((x, y) => (x.l || 9) - (y.l || 9));
-  const squareKey = () => `<div class="key">${[3, 2, 1, 0].map(l => `<span><i class="s${l}"></i>${MINE[l]}</span>`).join('')}</div>`;
+  const MINE = ['Not tried yet', 'You mostly get it wrong', 'You’re still learning it', 'You know it', 'Building: practise on another day'];
+  const squaresOf = g => C.items.map((it, i) => ({ it, i, l: K.shade(rec(it)) })).filter(x => x.it.g === g.id)
+    .sort((x, y) => K.inOrder(x.l, y.l));
+  const squareKey = () => `<div class="key">${[3, 4, 2, 1, 0].map(l => `<span><i class="s${l}"></i>${MINE[l]}</span>`).join('')}</div>`;
   const squareBar = id => `<div class="sq${C.civ ? ' civ' : ''}" id="${id}" aria-live="polite"><span class="note">Tap a square to see the ${C.civ ? 'question' : 'word'} and how you’ve done on it.</span></div>`;
   function squaresBox() {
     const one = C.civ ? 'question' : 'word';
     const block = g => {
-      const its = squaresOf(g), kn = its.filter(x => x.l === 3).length;
+      const its = squaresOf(g), kn = its.filter(x => x.l >= 3).length;
       return `<div class="sqh"><h3>${esc(g.label)}</h3><span class="note">${its.some(x => x.l) ? `You know ${kn} of ${its.length}` : 'Not started'}</span></div>
         <div class="sqs">${its.map(x => `<button type="button" class="s${x.l}" data-sq="${x.i}" tabindex="-1" aria-label="${esc(x.it.a)}: ${MINE[x.l]}"></button>`).join('')}</div>`;
     };
@@ -339,7 +351,7 @@
     (wall || $('ppSquares')).querySelectorAll('.sqs button[tabindex="0"], .sqs .on').forEach(e => { e.classList.remove('on'); e.tabIndex = -1; });
     b.classList.add('on'); b.tabIndex = 0;
     const bar = $(wall ? 'wallSq' : 'ppSq');
-    bar.innerHTML = `<b>${esc(it.a)}</b><span>${esc(it.b)}</span><span class="note">${K.describe(rec(it)).replace(K.LEVELS[K.level(rec(it))], MINE[K.level(rec(it))])}</span>`;
+    bar.innerHTML = `<b>${esc(it.a)}</b><span>${esc(it.b)}</span><span class="note">${K.describe(rec(it), MINE)}</span>`;
     if (wall) fitBar(bar);
   }
 
@@ -348,7 +360,7 @@
     const many = noun(2), kn = C.items.filter(knowsIt).length;
     const block = g => {
       const its = squaresOf(g);
-      return `<section class="wallg" data-n="${its.length}"><div class="sqh"><h3>${esc(g.label)}</h3><span class="note">${its.filter(x => x.l === 3).length} of ${its.length}</span></div>
+      return `<section class="wallg" data-n="${its.length}"><div class="sqh"><h3>${esc(g.label)}</h3><span class="note">${its.filter(x => x.l >= 3).length} of ${its.length}</span></div>
         <div class="sqs">${its.map(x => `<button type="button" class="s${x.l}" data-sq="${x.i}" tabindex="-1" aria-label="${esc(x.it.a)}: ${MINE[x.l]}"></button>`).join('')}</div></section>`;
     };
     const el = K.screen(`<div class="walltop"><h2>All my ${many}</h2><p>${esc(C.label)}: you know ${kn} of ${C.items.length}</p><button type="button" data-tp-close>Close</button></div>
@@ -476,6 +488,7 @@
     K.sheet(`<h2>How this page works</h2>
       <h3>Do this first</h3><p>The big button is the most useful thing to do now: a Do Now or game your teacher has started, then homework, then ${many} you are starting to forget. If there is nothing you have to do, it suggests something new.</p>
       <h3>What counts as knowing it</h3><p>Every answer you give moves your score for that ${one} up or down. When it is high enough that we can be sure you weren’t guessing, the ${one} counts as one you know. Get it wrong later and it can go back to your “To learn” list.</p>
+      <h3>Pale green: building</h3><p>A pale green ${one} is one you know but haven’t yet ${civ ? 'got right' : 'typed correctly'} on three different days. Open the “Building” list to see how many more days each one needs, and to practise just those. After that it turns dark green.</p>
       ${civ ? '' : '<h3>Keeping what you’ve learnt</h3><p>Words you know come back for a quick check after a week or so, then after longer and longer gaps, so they stay in your memory.</p>'}
       <h3>Getting ready for a test</h3><p>Pick the ${civ ? 'topics' : 'chapters or sets'} it is on. “To learn” shows what you don’t know yet. Cover the ${civ ? 'answers' : 'meanings'} to test yourself, then tap one to check it. “Practise the ones I don’t know” asks only those.</p>
       <h3>Every ${one}</h3><p>Each square is one ${one}, coloured by how well you know it. Point at a square, or tap it, to see the ${one}, the ${civ ? 'answer' : 'meaning'} and how many times you’ve got it right. “See all my ${many}”, at the top, fills the screen with every square in the course.</p>`, { label: 'How this page works' });

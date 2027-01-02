@@ -7,27 +7,30 @@
 //   1 Mostly gets it wrong     below 0.95, right less than half the time
 //   2 Still learning           below 0.95, right at least half the time
 //   3 Knows it                 p_know of 0.95 or more
-// The rule about three different days (distinct_correct_days) still decides
-// reviews, in the testers; it plays no part here.
+// A known item that hasn't yet been right on three different days
+// (distinct_correct_days) is "building". It still counts as known in every
+// total, but shade() gives it its own number, 4, so its square is pale green
+// and pupils can see what to go over again.
 //
 // The rest is what the two pages share on screen: the pop-up box (sheet), the
 // full-screen views (screen, and board for the Do Now), word lists and the message at the bottom.
 (function () {
   'use strict';
-  const KNOWS = 0.95;
-  const LEVELS = ['Not tried yet', 'Mostly gets it wrong', 'Still learning', 'Knows it'];
+  const KNOWS = 0.95, DAYS = 3;   // DAYS mirrors MASTERY.daysRequired in the testers
+  const LEVELS = ['Not tried yet', 'Mostly gets it wrong', 'Still learning', 'Knows it', 'Building: practise on another day'];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
   // A record as either page holds it: the database's names, or the class
   // page's shorter ones (p, t, next_review_at).
   function read(r) {
-    if (!r) return { p: 0, trials: 0, correct: 0, review: null };
+    if (!r) return { p: 0, trials: 0, correct: 0, review: null, days: 0 };
     return {
       p: Number(r.p_know != null ? r.p_know : r.p) || 0,
       trials: (r.trials != null ? r.trials : r.t) | 0,
       correct: r.correct | 0,
-      review: r.next_review_at || null
+      review: r.next_review_at || null,
+      days: r.distinct_correct_days | 0
     };
   }
   function level(rec) {
@@ -37,14 +40,21 @@
     return r.correct * 2 >= r.trials ? 2 : 1;
   }
   const knows = rec => level(rec) === 3;
+  const daysLeft = rec => knows(rec) ? Math.max(0, DAYS - read(rec).days) : 0;
+  const building = rec => daysLeft(rec) > 0;
+  // The colour of a square: the level, or 4 for building. inOrder sorts what
+  // isn't known first, then building, then known, then not tried.
+  const shade = rec => building(rec) ? 4 : level(rec);
+  const inOrder = (a, b) => [9, 1, 2, 4, 3][a] - [9, 1, 2, 4, 3][b];
   // Known, but its review date has passed.
   function faded(rec) {
     const r = read(rec);
     return knows(rec) && !!r.review && Date.parse(r.review) <= Date.now();
   }
-  function describe(rec) {
-    const r = read(rec), l = level(rec);
-    return LEVELS[l] + (r.trials ? `: right ${r.correct} out of ${r.trials}` : '') + (faded(rec) ? ', but not practised for a while' : '');
+  function describe(rec, names) {
+    const r = read(rec), n = daysLeft(rec), score = r.trials ? `: right ${r.correct} out of ${r.trials}` : '';
+    if (n) return `Building${score}, needs to be right on ${n} more day${n === 1 ? '' : 's'}`;
+    return (names || LEVELS)[level(rec)] + score + (faded(rec) ? ', but not practised for a while' : '');
   }
 
   // ── words on the page ──
@@ -211,5 +221,5 @@
     else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
   }
 
-  window.ClassicaliaKnow = { LEVELS, level, knows, faded, describe, esc, cap, list, niceDay, isoDay, daysFromNow, wordList, nextSquare, sheet, close, screen, board, toast, isOpen };
+  window.ClassicaliaKnow = { LEVELS, level, knows, building, daysLeft, shade, inOrder, faded, describe, esc, cap, list, niceDay, isoDay, daysFromNow, wordList, nextSquare, sheet, close, screen, board, toast, isOpen };
 })();
